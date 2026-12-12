@@ -87,10 +87,10 @@ subprojects {
                         pom {
                             name.set(artifactName)
                             description.set("Vitreo: iOS-inspired Jetpack Compose components and Liquid Glass rendering, based on Glasmio by NEORUAA")
-                            url.set("https://github.com/henryz78/Glasmio")
+                            url.set("https://github.com/henryz78/Vitreo")
                             licenses { license { name.set("Apache License, Version 2.0"); url.set("https://www.apache.org/licenses/LICENSE-2.0.txt") } }
                             developers { developer { id.set("henryz78"); name.set("henryz78"); url.set("https://github.com/henryz78") } }
-                            scm { url.set("https://github.com/henryz78/Glasmio"); connection.set("scm:git:https://github.com/henryz78/Glasmio.git"); developerConnection.set("scm:git:ssh://git@github.com/henryz78/Glasmio.git") }
+                            scm { url.set("https://github.com/henryz78/Vitreo"); connection.set("scm:git:https://github.com/henryz78/Vitreo.git"); developerConnection.set("scm:git:ssh://git@github.com/henryz78/Vitreo.git") }
                         }
                     }
                 }
