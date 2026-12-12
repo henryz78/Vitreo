@@ -55,7 +55,7 @@ jobs:
           output=sample/build/outputs/apk/demo
           version=$(jq -er '.elements[0].versionName | select(test("^[0-9A-Za-z][0-9A-Za-z._+-]*$"))' "$output/output-metadata.json")
           apk=$(jq -er '.elements[0].outputFile' "$output/output-metadata.json")
-          name="Glasmio-demo-$version-$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT.apk"
+          name="Vitreo-demo-$version-$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT.apk"
           if [[ "$PUBLIC_DEMO" == true ]]; then
             : "${KEYSTORE_BASE64:?Set DEMO_SIGNING_KEY in the demo-release environment}"
             : "${KEYSTORE_PASSWORD:?Set DEMO_SIGNING_PASSWORD in the demo-release environment}"
@@ -115,7 +115,7 @@ jobs:
 
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null; then
             gh release create "$tag" "$APK" --repo "$GITHUB_REPOSITORY" \
-              --target "$GITHUB_SHA" --prerelease --latest=false --title 'Glasmio Demo Prerelease' --notes "$notes"
+              --target "$GITHUB_SHA" --prerelease --latest=false --title 'Vitreo Demo Prerelease' --notes "$notes"
           fi
           id=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json databaseId,isPrerelease |
             jq -er 'select(.isPrerelease) | .databaseId')
