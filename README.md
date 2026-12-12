@@ -40,7 +40,7 @@ All six libraries share version `0.1.0` and the Maven group `io.github.henryz78.
 
 ## Demo app
 
-[Download the Demo APK](https://github.com/NEORUAA/Glasmio/releases/latest/download/Glasmio-demo.apk)
+The [Demo workflow](https://github.com/henryz78/Vitreo/actions/workflows/demo.yml) builds the Demo APK on every push. Download it from the artifacts of the latest successful run (a GitHub login is required).
 
 The Demo requires Android 12 (API 31) or newer. SFCompose draws its icons, and the APK packages the symbols referenced in the library and Demo sources. It also bundles SF Pro upright and italic fonts for text.
 

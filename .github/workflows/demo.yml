@@ -31,14 +31,14 @@ jobs:
       - name: Build optimized Demo
         shell: bash
         run: |
-          fonts="$RUNNER_TEMP/glasmio-fonts"
+          fonts="$RUNNER_TEMP/vitreo-fonts"
           mkdir -p "$fonts"
-          # Reuse the two fonts already bundled in the pinned public Demo.
+          # The two SF Pro fonts live in this repository's demo-fonts release, pinned by SHA-256.
           curl --fail --silent --show-error --location --retry 3 \
-            -o "$fonts/source.apk" \
-            'https://github.com/NEORUAA/Glasmio/releases/download/v0.1.6/Glasmio-demo.apk'
-          echo "3e3c6c933d92b7956c3d93192e1766ea1ce08fe0de9c47ffc65cbb9408280cb4  $fonts/source.apk" | sha256sum -c
-          unzip -j "$fonts/source.apk" assets/glasmio_symbols.ttf assets/glasmio_italic.ttf -d "$fonts"
+            -o "$fonts/fonts.zip" \
+            'https://github.com/henryz78/Vitreo/releases/download/demo-fonts/vitreo-demo-fonts.zip'
+          echo "4f18fa846e718c35bd3fc2c17455d56d6c37a58768fe2292d9eabc680bedabb6  $fonts/fonts.zip" | sha256sum -c
+          unzip -j "$fonts/fonts.zip" glasmio_symbols.ttf glasmio_italic.ttf -d "$fonts"
 
           ./gradlew testDebugUnitTest :sample:assembleDemo --console=plain \
             "-Pglasmio.symbolFont=$fonts/glasmio_symbols.ttf" \

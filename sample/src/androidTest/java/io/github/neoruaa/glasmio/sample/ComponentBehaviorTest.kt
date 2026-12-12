@@ -3739,7 +3739,7 @@ class SampleNavigationBehaviorTest {
         val popupRow = hasAnyAncestor(isPopup()) and hasClickAction()
         val materials = awaitDisplayed(popupRow and hasText("Materials"))
         val search = awaitDisplayed(popupRow and hasText("Search"))
-        val home = awaitDisplayed(popupRow and hasText("Glasmio"))
+        val home = awaitDisplayed(popupRow and hasText("Vitreo"))
         val rowTops = listOf(materials, search, home).map { it.fetchSemanticsNode().boundsInRoot.top }
         assertTrue("Parents appear from nearest to farthest", rowTops.zipWithNext().all { (a, b) -> a < b })
         rule.onNode(popupRow and hasText("Adaptive Glass")).assertDoesNotExist()
@@ -3757,7 +3757,7 @@ class SampleNavigationBehaviorTest {
         awaitDisplayed(editor)
         rule.onNode(isPopup()).assertDoesNotExist()
         awaitDisplayed(back).performTouchInput { longClick() }
-        awaitDisplayed(popupRow and hasText("Glasmio")).performClick()
+        awaitDisplayed(popupRow and hasText("Vitreo")).performClick()
         awaitDisplayed(hasTestTag("component-catalog"))
         rule.onNode(isPopup()).assertDoesNotExist()
         rule.onNode(back).assertDoesNotExist()

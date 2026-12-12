@@ -20,11 +20,11 @@ android {
     namespace = "io.github.neoruaa.glasmio.sample"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
-        applicationId = "io.github.neoruaa.glasmio.sample"
+        applicationId = "io.github.henryz78.vitreo.demo"
         minSdk = 31
         targetSdk = 37
-        versionCode = 7
-        versionName = "0.1.6"
+        versionCode = 1
+        versionName = providers.gradleProperty("VERSION_NAME").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true }

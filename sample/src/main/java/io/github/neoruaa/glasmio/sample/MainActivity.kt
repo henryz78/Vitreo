@@ -163,7 +163,7 @@ private val wallpaperRoutes = setOf("MaterialTab", "Materials")
 private fun String.isSampleSearch() = this == "Search" || this == SearchTab
 
 private fun samplePageTitle(route: String): String = when (route) {
-    "Home" -> "Glasmio"
+    "Home" -> "Vitreo"
     "MaterialTab" -> "Materials"
     "SettingsTab" -> "Settings"
     SearchTab -> "Search"
@@ -779,7 +779,7 @@ private fun SampleSidebar(
             .padding(horizontal = 10.dp),
     ) {
         GlasmioSidebarToolbar(
-            leading = { Text("Glasmio", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
+            leading = { Text("Vitreo", style = IosTypography.headline, modifier = Modifier.padding(start = 12.dp)) },
             trailing = {
                 GlasmioIconButton(onClick = { state.sidebarExpanded = false },
                     modifier = Modifier.semantics { contentDescription = "Hide Sidebar" }) {
@@ -982,9 +982,10 @@ private fun AboutDemo(layout: SamplePageLayout) {
     DemoList(layout) {
         item {
             GlasmioGroupedList {
-                GlasmioListRow("Glasmio", detail = version, showTopSeparator = false)
+                GlasmioListRow("Vitreo", detail = version, showTopSeparator = false)
                 GlasmioListRow("Apache License 2.0", onClick = { uriHandler.openUri("https://www.apache.org/licenses/LICENSE-2.0") })
-                GlasmioListRow("GitHub", onClick = { uriHandler.openUri("https://github.com/NEORUAA/Glasmio") })
+                GlasmioListRow("GitHub", onClick = { uriHandler.openUri("https://github.com/henryz78/Vitreo") })
+                GlasmioListRow("Based on Glasmio", detail = "NEORUAA", onClick = { uriHandler.openUri("https://github.com/NEORUAA/Glasmio") })
             }
         }
     }
@@ -1334,7 +1335,7 @@ private fun ControlsDemo(layout: SamplePageLayout) {
     var color by remember { mutableStateOf(Color(0xFF0088FF)) }
     var colorPicker by rememberSaveable { mutableStateOf(false) }
     var preferenceChecked by rememberSaveable { mutableStateOf(false) }
-    var preferenceName by rememberSaveable { mutableStateOf("Glasmio") }
+    var preferenceName by rememberSaveable { mutableStateOf("Vitreo") }
     var preferenceChoice by rememberSaveable { mutableStateOf("System") }
     DemoList(layout) {
         item {
