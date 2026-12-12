@@ -2,6 +2,7 @@
 """Build a fresh app using Maven coordinates and transitive dependencies."""
 from pathlib import Path
 import argparse
+import os
 import shutil
 import subprocess
 
@@ -13,13 +14,15 @@ folder = ROOT / ('build/consumer-central' if args.central else 'build/consumer')
 if folder.exists():
     shutil.rmtree(folder)
 folder.mkdir(parents=True)
-version = next(line.split('=', 1)[1] for line in (ROOT / 'gradle.properties').read_text().splitlines() if line.startswith('VERSION_NAME='))
+properties = dict(line.split('=', 1) for line in (ROOT / 'gradle.properties').read_text().splitlines() if '=' in line)
+version = properties['VERSION_NAME']
+group = properties['GROUP']
 repository = '' if args.central else 'maven { url = uri("' + (ROOT / 'build/maven').as_uri() + '") }; '
 (folder / 'settings.gradle.kts').write_text('''pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
 dependencyResolutionManagement {
     repositories { ''' + repository + '''google(); mavenCentral() }
 }
-rootProject.name = "GlasmioConsumer"
+rootProject.name = "VitreoConsumer"
 ''')
 (folder / 'build.gradle.kts').write_text('''plugins {
     id("com.android.application") version "9.4.1"
@@ -33,8 +36,8 @@ android {
     compileOptions { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21 }
 }
 dependencies {
-    implementation("io.github.neoruaa.glasmio:glasmio-scaffold:''' + version + '''")
-    implementation("io.github.neoruaa.glasmio:glasmio-preference:''' + version + '''")
+    implementation("''' + group + ''':vitreo-scaffold:''' + version + '''")
+    implementation("''' + group + ''':vitreo-preference:''' + version + '''")
     implementation("androidx.activity:activity-compose:1.13.0")
 }
 ''')
@@ -81,7 +84,7 @@ class MainActivity : ComponentActivity() {
 if (ROOT / 'local.properties').is_file():
     shutil.copyfile(ROOT / 'local.properties', folder / 'local.properties')
 shutil.copyfile(ROOT / 'gradle.properties', folder / 'gradle.properties')
-command = [str(ROOT / 'gradlew'), '--project-dir', str(folder), 'assembleDebug', '--console=plain']
+command = [str(ROOT / ('gradlew.bat' if os.name == 'nt' else 'gradlew')), '--project-dir', str(folder), 'assembleDebug', '--console=plain']
 if args.central:
     command.append('--refresh-dependencies')
 subprocess.run(command, cwd=ROOT, check=True)

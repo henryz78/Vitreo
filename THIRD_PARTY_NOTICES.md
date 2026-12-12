@@ -1,5 +1,7 @@
 # Third-party notices
 
+Vitreo is a modified version of [Glasmio](https://github.com/NEORUAA/Glasmio), Copyright 2026 NEORUAA, licensed under Apache-2.0. It was forked from Glasmio 0.1.6 (commit `efba2f5`). Modifications are Copyright 2026 henryz78 and are also licensed under Apache-2.0. Vitreo publishes the libraries under the Maven group `io.github.henryz78.vitreo`; Kotlin packages and APIs keep their Glasmio names (`io.github.neoruaa.glasmio`, `Glasmio*`). All notices below continue to apply.
+
 Glasmio was extracted from the reusable UI implementation in [MeiloX](https://github.com/NEORUAA/MeiloX). Original Glasmio code is Copyright 2026 NEORUAA and licensed under Apache-2.0. Existing third-party notices in source files remain applicable to those files and portions.
 
 | Project | Use | License |

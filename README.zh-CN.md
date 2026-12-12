@@ -1,6 +1,8 @@
-# Glasmio
+# Vitreo
 
 [English](README.md) | **简体中文**
+
+> Vitreo fork 自 NEORUAA 的 [Glasmio](https://github.com/NEORUAA/Glasmio)，使用自己的 Maven 坐标发布。Kotlin 包名和 API 名称沿用 Glasmio（`io.github.neoruaa.glasmio`、`GlasmioTheme`、`GlasmioSwitch` 等），下面的示例代码无需修改即可使用。详见[第三方声明](THIRD_PARTY_NOTICES.md)。
 
 Glasmio 是一个 Jetpack Compose UI 框架，致力于在 Android 上 1:1 忠实复刻 iOS 27 的 Liquid Glass、动画、控件和交互。
 
@@ -34,7 +36,7 @@ Glasmio 为 Android 独立实现这些效果和交互，不执行 Apple 的 Meta
 | --- | --- | --- |
 | ![Sheet 展开、全屏和收起](docs/images/showcase/sheet-motion.gif) | ![文本选择和完整编辑工具栏](docs/images/showcase/text-toolbar.gif) | ![液态菜单展开与收起](docs/images/showcase/menu.gif) |
 
-六个库使用统一版本 `0.1.6`，Maven 组名为 `io.github.neoruaa.glasmio`。
+六个库使用统一版本 `0.1.0`，Maven 组名为 `io.github.henryz78.vitreo`。
 
 ## Demo 应用
 
@@ -42,23 +44,23 @@ Glasmio 为 Android 独立实现这些效果和交互，不执行 Apple 的 Meta
 
 Demo 需要 Android 12（API 31）或更高版本。图标由 SFCompose 绘制，按组件库和 Demo 源码中引用的名称打包。APK 另附 SF Pro 正体和斜体字体，用于文字排版。
 
-`glasmio-icons` 的 AAR 内置完整的 SF Symbols 公开静态图标目录。应用使用 `SfIcon` 即可按名称显示这些图标，无需打包 SF Pro。
+`vitreo-icons` 的 AAR 内置完整的 SF Symbols 公开静态图标目录。应用使用 `SfIcon` 即可按名称显示这些图标，无需打包 SF Pro。
 
 ## 模块
 
 | 产物 | 功能 |
 | --- | --- |
-| `glasmio-core` | 浅色与深色主题、颜色、字体排版、连续曲线形状、间距、动效 |
-| `glasmio-glass` | 背景录制、模糊、折射、高光、阴影、液态菜单形变 |
-| `glasmio-ui` | 按钮、开关、滑块、输入框、列表、菜单、弹窗、Sheet、工具栏、导航 |
-| `glasmio-scaffold` | 窗口边距、折叠标题、惰性加载页面、过度滚动、刷新、Sheet 状态 |
-| `glasmio-preference` | 偏好设置行、开关、选项和带验证的文本编辑 |
-| `glasmio-icons` | SFCompose 图标、SF Pro 字形度量与别名、可替换的图标解析器 |
+| `vitreo-core` | 浅色与深色主题、颜色、字体排版、连续曲线形状、间距、动效 |
+| `vitreo-glass` | 背景录制、模糊、折射、高光、阴影、液态菜单形变 |
+| `vitreo-ui` | 按钮、开关、滑块、输入框、列表、菜单、弹窗、Sheet、工具栏、导航 |
+| `vitreo-scaffold` | 窗口边距、折叠标题、惰性加载页面、过度滚动、刷新、Sheet 状态 |
+| `vitreo-preference` | 偏好设置行、开关、选项和带验证的文本编辑 |
+| `vitreo-icons` | SFCompose 图标、SF Pro 字形度量与别名、可替换的图标解析器 |
 | `sample` | 支持浅色、深色、RTL 和降低透明度模式的交互式组件目录 |
 
 UI 模块会传递暴露其底层依赖，添加所需的最高层模块即可。
 
-`glasmio-glass` 在 `io.github.neoruaa.glasmio.glass.render` 命名空间下负责背景录制和材质渲染，无需单独依赖 Kyant Backdrop。直接使用相关 API 的应用需要将导入迁移至该命名空间。连续形状依赖及原有第三方归属声明保持不变。
+`vitreo-glass` 在 `io.github.neoruaa.glasmio.glass.render` 命名空间下负责背景录制和材质渲染，无需单独依赖 Kyant Backdrop。直接使用相关 API 的应用需要将导入迁移至该命名空间。连续形状依赖及原有第三方归属声明保持不变。
 
 ## 构建与运行
 
@@ -106,8 +108,8 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.6")
-    implementation("io.github.neoruaa.glasmio:glasmio-preference:0.1.6")
+    implementation("io.github.henryz78.vitreo:vitreo-scaffold:0.1.0")
+    implementation("io.github.henryz78.vitreo:vitreo-preference:0.1.0")
 }
 ```
 

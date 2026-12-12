@@ -1,6 +1,8 @@
-# Glasmio
+# Vitreo
 
 **English** | [简体中文](README.zh-CN.md)
+
+> Vitreo is a fork of [Glasmio](https://github.com/NEORUAA/Glasmio) by NEORUAA, published under its own Maven coordinates. Kotlin packages and APIs keep their Glasmio names (`io.github.neoruaa.glasmio`, `GlasmioTheme`, `GlasmioSwitch`, …), so the code samples below work unchanged. See [third-party notices](THIRD_PARTY_NOTICES.md).
 
 A Jetpack Compose UI framework bringing a faithful 1:1 recreation of iOS 27 Liquid Glass, animations, controls, and interactions to Android.
 
@@ -34,7 +36,7 @@ Glasmio implements these effects and interactions independently for Android; it 
 | --- | --- | --- |
 | ![Sheet opening, expanding and dismissing](docs/images/showcase/sheet-motion.gif) | ![Text selection and expanded editing toolbar](docs/images/showcase/text-toolbar.gif) | ![Liquid menu opening and closing](docs/images/showcase/menu.gif) |
 
-All six libraries share version `0.1.6` and the Maven group `io.github.neoruaa.glasmio`.
+All six libraries share version `0.1.0` and the Maven group `io.github.henryz78.vitreo`.
 
 ## Demo app
 
@@ -42,23 +44,23 @@ All six libraries share version `0.1.6` and the Maven group `io.github.neoruaa.g
 
 The Demo requires Android 12 (API 31) or newer. SFCompose draws its icons, and the APK packages the symbols referenced in the library and Demo sources. It also bundles SF Pro upright and italic fonts for text.
 
-The `glasmio-icons` AAR includes the complete public catalog of static SF Symbols. Apps can render these icons by name with `SfIcon` without bundling SF Pro.
+The `vitreo-icons` AAR includes the complete public catalog of static SF Symbols. Apps can render these icons by name with `SfIcon` without bundling SF Pro.
 
 ## Modules
 
 | Artifact | Provides |
 | --- | --- |
-| `glasmio-core` | Light/dark themes, colors, typography, continuous shapes, spacing, motion |
-| `glasmio-glass` | Backdrop recording, blur, refraction, highlights, shadows, liquid menu morphs |
-| `glasmio-ui` | Buttons, switches, sliders, fields, lists, menus, alerts, sheets, toolbars, navigation |
-| `glasmio-scaffold` | Insets, collapsing titles, lazy pages, overscroll, refresh, sheet state |
-| `glasmio-preference` | Preference rows, switches, choices, and validated text editing |
-| `glasmio-icons` | SFCompose symbols, SF Pro metrics and aliases, replaceable icon resolver |
+| `vitreo-core` | Light/dark themes, colors, typography, continuous shapes, spacing, motion |
+| `vitreo-glass` | Backdrop recording, blur, refraction, highlights, shadows, liquid menu morphs |
+| `vitreo-ui` | Buttons, switches, sliders, fields, lists, menus, alerts, sheets, toolbars, navigation |
+| `vitreo-scaffold` | Insets, collapsing titles, lazy pages, overscroll, refresh, sheet state |
+| `vitreo-preference` | Preference rows, switches, choices, and validated text editing |
+| `vitreo-icons` | SFCompose symbols, SF Pro metrics and aliases, replaceable icon resolver |
 | `sample` | Interactive component catalog with light/dark, RTL, and reduced-transparency modes |
 
 UI dependencies expose their underlying modules transitively. Add the highest-level modules you use.
 
-`glasmio-glass` owns backdrop recording and material rendering under `io.github.neoruaa.glasmio.glass.render`; no separate Kyant Backdrop dependency is required. Direct consumers must migrate imports to that namespace. Continuous-shape dependencies and existing third-party attributions remain in place.
+`vitreo-glass` owns backdrop recording and material rendering under `io.github.neoruaa.glasmio.glass.render`; no separate Kyant Backdrop dependency is required. Direct consumers must migrate imports to that namespace. Continuous-shape dependencies and existing third-party attributions remain in place.
 
 ## Build and run
 
@@ -106,8 +108,8 @@ Then declare the modules you need:
 
 ```kotlin
 dependencies {
-    implementation("io.github.neoruaa.glasmio:glasmio-scaffold:0.1.6")
-    implementation("io.github.neoruaa.glasmio:glasmio-preference:0.1.6")
+    implementation("io.github.henryz78.vitreo:vitreo-scaffold:0.1.0")
+    implementation("io.github.henryz78.vitreo:vitreo-preference:0.1.0")
 }
 ```
 

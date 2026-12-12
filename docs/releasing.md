@@ -19,7 +19,7 @@ python3 scripts/verify_consumer.py
 python3 scripts/release_bundle.py --allow-unsigned
 ```
 
-The staging repository is `build/maven`. It includes AARs, sources, Javadoc, POMs, and Gradle module metadata. The consumer check builds a separate application from the Maven coordinates without an included source build. The bundle check validates the six modules, required POM fields, metadata versions, and required artifacts before generating `build/glasmio-central.zip` with checksums.
+The staging repository is `build/maven`. It includes AARs, sources, Javadoc, POMs, and Gradle module metadata. The consumer check builds a separate application from the Maven coordinates without an included source build. The bundle check validates the six modules, required POM fields, metadata versions, and required artifacts before generating `build/vitreo-central.zip` with checksums.
 
 `--allow-unsigned` is for local inspection. Uploads require signatures.
 
@@ -34,7 +34,7 @@ Configure these GitHub repository or `maven-central` environment secrets:
 | `MAVEN_SIGNING_KEY` | ASCII-armored private PGP signing key |
 | `MAVEN_SIGNING_PASSWORD` | Signing key password, if configured |
 
-The `io.github.neoruaa.glasmio` namespace must be verified in the publishing account. The signing public key must be available to Maven Central's signature verification. Refer to the [Central token documentation](https://central.sonatype.org/publish/generate-portal-token/) and [Publisher API](https://central.sonatype.org/publish/publish-portal-api/).
+The `io.github.henryz78` namespace (Maven group `io.github.henryz78.vitreo`) must be verified in the publishing account. The signing public key must be available to Maven Central's signature verification. Refer to the [Central token documentation](https://central.sonatype.org/publish/generate-portal-token/) and [Publisher API](https://central.sonatype.org/publish/publish-portal-api/).
 
 The Release workflow runs tests, lint, release assembly, staging, and a fresh consumer build before uploading an automatically published deployment. It checks the tag against `VERSION_NAME` and exits if credentials are absent. It reports success only after Central returns `PUBLISHED`.
 

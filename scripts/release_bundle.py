@@ -37,7 +37,7 @@ def bundle(allow_unsigned=False):
     payload = []
     ns = {'m': 'http://maven.apache.org/POM/4.0.0'}
     for module in MODULES:
-        artifact = f'glasmio-{module}'
+        artifact = f'vitreo-{module}'
         folder = staging / GROUP.replace('.', '/') / artifact / VERSION
         stem = f'{artifact}-{VERSION}'
         for suffix in ('.aar', '.pom', '.module', '-sources.jar', '-javadoc.jar'):
@@ -66,7 +66,7 @@ def bundle(allow_unsigned=False):
                         with zipfile.ZipFile(io.BytesIO(archive.read('classes.jar'))) as classes:
                             names = classes.namelist()
                     if suffix != '-javadoc.jar':
-                        prefix = f'META-INF/glasmio/{artifact}/'
+                        prefix = f'META-INF/vitreo/{artifact}/'
                         for legal in ('LICENSE', 'THIRD_PARTY_NOTICES.md', 'licenses/Apache-2.0.txt'):
                             if prefix + legal not in names:
                                 raise SystemExit(f'Missing packaged notice {legal}: {path}')
@@ -82,7 +82,7 @@ def bundle(allow_unsigned=False):
                 payload.append(signature)
             elif not allow_unsigned:
                 raise SystemExit(f'Missing signature: {signature}')
-    target = ROOT / 'build/glasmio-central.zip'
+    target = ROOT / 'build/vitreo-central.zip'
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
         for path in payload:
             relative = path.relative_to(staging).as_posix()
@@ -118,7 +118,7 @@ def upload(path):
             print(f'Central deployment state: {state}', flush=True)
             last_state = state
         if state == 'PUBLISHED':
-            print('Published Glasmio ' + VERSION)
+            print('Published Vitreo ' + VERSION)
             return
         if state == 'FAILED':
             raise SystemExit(json.dumps(result.get('errors', result), indent=2))

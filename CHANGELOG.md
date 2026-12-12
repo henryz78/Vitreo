@@ -1,5 +1,12 @@
 # Changelog
 
+## Vitreo 0.1.0
+
+- First release under the Maven group `io.github.henryz78.vitreo` with `vitreo-*` artifacts, built from Glasmio 0.1.6 (commit `efba2f5`).
+- Kotlin packages and APIs are unchanged from Glasmio.
+
+## Glasmio upstream history
+
 ## 0.1.6
 
 - Keep the navigation lens inside its contour and refresh its backdrop when lens effects change at fixed bounds.

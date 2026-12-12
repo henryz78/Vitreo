@@ -19,7 +19,7 @@ abstract class PrepareLegalResources : DefaultTask() {
     fun prepare() {
         val output = outputDirectory.get().asFile
         output.deleteRecursively()
-        val target = output.resolve("META-INF/glasmio/${moduleName.get()}")
+        val target = output.resolve("META-INF/vitreo/${moduleName.get()}")
         target.mkdirs()
         legalFiles.forEach { source ->
             val destination = if (source.extension == "txt") target.resolve("licenses/${source.name}")
@@ -39,8 +39,10 @@ subprojects {
     plugins.withId("com.android.library") {
         apply(plugin = "maven-publish")
         apply(plugin = "signing")
+        // Vitreo publishes the Glasmio modules under its own artifact names; source directories keep upstream names.
+        val artifactName = project.name.replaceFirst("glasmio-", "vitreo-")
         val legalResources = tasks.register<PrepareLegalResources>("prepareLegalResources") {
-            moduleName.set(project.name)
+            moduleName.set(artifactName)
             legalFiles.from(rootProject.file("LICENSE"), rootProject.file("THIRD_PARTY_NOTICES.md"), rootProject.file("licenses/Apache-2.0.txt"))
             outputDirectory.set(layout.buildDirectory.dir("generated/legal-resources"))
         }
@@ -81,13 +83,14 @@ subprojects {
                 publications {
                     create<MavenPublication>("release") {
                         from(components["release"])
+                        artifactId = artifactName
                         pom {
-                            name.set(project.name)
-                            description.set("iOS-inspired Jetpack Compose components and Liquid Glass rendering")
-                            url.set("https://github.com/NEORUAA/Glasmio")
+                            name.set(artifactName)
+                            description.set("Vitreo: iOS-inspired Jetpack Compose components and Liquid Glass rendering, based on Glasmio by NEORUAA")
+                            url.set("https://github.com/henryz78/Glasmio")
                             licenses { license { name.set("Apache License, Version 2.0"); url.set("https://www.apache.org/licenses/LICENSE-2.0.txt") } }
-                            developers { developer { id.set("NEORUAA"); name.set("NEORUAA"); url.set("https://github.com/NEORUAA") } }
-                            scm { url.set("https://github.com/NEORUAA/Glasmio"); connection.set("scm:git:https://github.com/NEORUAA/Glasmio.git"); developerConnection.set("scm:git:ssh://git@github.com/NEORUAA/Glasmio.git") }
+                            developers { developer { id.set("henryz78"); name.set("henryz78"); url.set("https://github.com/henryz78") } }
+                            scm { url.set("https://github.com/henryz78/Glasmio"); connection.set("scm:git:https://github.com/henryz78/Glasmio.git"); developerConnection.set("scm:git:ssh://git@github.com/henryz78/Glasmio.git") }
                         }
                     }
                 }
