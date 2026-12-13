@@ -1,5 +1,12 @@
 # Changelog
 
+## Vitreo 0.1.1
+
+- Translate the Demo into Simplified Chinese. It follows the system language, and a Language row in Settings switches between System, English and 简体中文 without restarting.
+- Give the Demo its own launcher icon, with a themed icon on Android 13 and later.
+- Show app and device details on the Demo's About page instead of links.
+- The six libraries are unchanged from 0.1.0.
+
 ## Vitreo 0.1.0
 
 - First release under the Maven group `io.github.henryz78.vitreo` with `vitreo-*` artifacts, built from Glasmio 0.1.6 (commit `efba2f5`).
