@@ -6,9 +6,9 @@ Every latest GitHub release must be published as a non-prerelease and include th
 
 ## Demo builds on push
 
-The [Demo workflow](../.github/workflows/demo.yml) uploads an optimized APK on branch and tag pushes. The latest successful `main` build updates the [rolling Demo prerelease](https://github.com/NEORUAA/Glasmio/releases/tag/prerelease). It verifies the new APK digest before removing the previous APK from the prerelease. The workflow extracts the two fonts from `vitreo-demo-fonts.zip` in this repository's [`demo-fonts` release](https://github.com/henryz78/Vitreo/releases/tag/demo-fonts), pinned by URL and SHA-256 in the workflow.
+The [Demo workflow](../.github/workflows/demo.yml) uploads an optimized APK on branch and tag pushes. The latest successful `main` build updates the [rolling Demo prerelease](https://github.com/henryz78/Vitreo/releases/tag/prerelease). It verifies the new APK digest before removing the previous APK from the prerelease. The workflow extracts the two fonts from `vitreo-demo-fonts.zip` in this repository's [`demo-fonts` release](https://github.com/henryz78/Vitreo/releases/tag/demo-fonts), pinned by URL and SHA-256 in the workflow.
 
-Configure `DEMO_SIGNING_KEY` (the base64-encoded Glasmio Release PKCS#12 keystore, alias `glasmio-release`) and `DEMO_SIGNING_PASSWORD` in the `demo-release` environment. Restrict that environment to the `main` branch. Main builds use the stable Demo signing certificate. Other pushes use the runner's debug signature.
+Configure `DEMO_SIGNING_KEY` (the base64-encoded Vitreo Release PKCS#12 keystore, alias `vitreo-release`, certificate SHA-256 `570df6edaa9b7080a1c1d49ce2ecbacc7b429eeaad924994bc825edd0b7242c2`) and `DEMO_SIGNING_PASSWORD` in the `demo-release` environment. Restrict that environment to the `main` branch. Main builds use the stable Demo signing certificate. Other pushes use the runner's debug signature.
 
 ## Local staging
 

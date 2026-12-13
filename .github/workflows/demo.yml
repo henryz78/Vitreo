@@ -10,7 +10,7 @@ jobs:
   package:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: ${{ github.repository == 'NEORUAA/Glasmio' && github.ref == 'refs/heads/main' && 'demo-release' || 'demo-build' }}
+    environment: ${{ github.repository == 'henryz78/Vitreo' && github.ref == 'refs/heads/main' && 'demo-release' || 'demo-build' }}
     outputs:
       apk: ${{ steps.apk.outputs.name }}
     steps:
@@ -47,7 +47,7 @@ jobs:
         id: apk
         shell: bash
         env:
-          PUBLIC_DEMO: ${{ github.repository == 'NEORUAA/Glasmio' && github.ref == 'refs/heads/main' }}
+          PUBLIC_DEMO: ${{ github.repository == 'henryz78/Vitreo' && github.ref == 'refs/heads/main' }}
           KEYSTORE_BASE64: ${{ secrets.DEMO_SIGNING_KEY }}
           KEYSTORE_PASSWORD: ${{ secrets.DEMO_SIGNING_PASSWORD }}
         run: |
@@ -63,11 +63,11 @@ jobs:
             trap 'rm -f "$key"' EXIT
             printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$key"
             "$sdk_tools/zipalign" -f -P 16 4 "$output/$apk" "$RUNNER_TEMP/aligned.apk"
-            "$sdk_tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias glasmio-release \
+            "$sdk_tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias vitreo-release \
               --ks-pass env:KEYSTORE_PASSWORD --v4-signing-enabled false \
               --out "$name" "$RUNNER_TEMP/aligned.apk"
             cert=$("$sdk_tools/apksigner" verify --print-certs "$name" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
-            test "$cert" = fd3c30271ad930fd9f57be86739579f513e81f4383f274064a8caf4a47f6a0af
+            test "$cert" = 570df6edaa9b7080a1c1d49ce2ecbacc7b429eeaad924994bc825edd0b7242c2
           else
             cp "$output/$apk" "$name"
             "$sdk_tools/apksigner" verify "$name"
@@ -82,12 +82,12 @@ jobs:
           if-no-files-found: error
 
   prerelease:
-    if: github.repository == 'NEORUAA/Glasmio' && github.ref == 'refs/heads/main'
+    if: github.repository == 'henryz78/Vitreo' && github.ref == 'refs/heads/main'
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
-      group: glasmio-rolling-prerelease
+      group: vitreo-rolling-prerelease
       queue: max
     permissions:
       contents: write

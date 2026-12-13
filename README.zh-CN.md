@@ -40,7 +40,7 @@ Glasmio 为 Android 独立实现这些效果和交互，不执行 Apple 的 Meta
 
 ## Demo 应用
 
-每次推送后，[Demo 工作流](https://github.com/henryz78/Vitreo/actions/workflows/demo.yml)都会构建 Demo APK，可以在最近一次成功运行的产物（Artifacts）中下载（需要登录 GitHub）。
+在滚动预发布中[下载 Demo APK](https://github.com/henryz78/Vitreo/releases/tag/prerelease)。`main` 每次构建成功都会替换它，签名始终是同一把密钥，所以新版 Demo 可以直接覆盖安装旧版。
 
 Demo 需要 Android 12（API 31）或更高版本。图标由 SFCompose 绘制，按组件库和 Demo 源码中引用的名称打包。APK 另附 SF Pro 正体和斜体字体，用于文字排版。
 
