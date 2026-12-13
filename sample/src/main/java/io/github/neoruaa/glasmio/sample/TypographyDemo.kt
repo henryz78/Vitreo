@@ -33,6 +33,7 @@ internal fun TypographyDemo(
 ) {
     var size by rememberSaveable { mutableStateOf(IosDynamicTypeSize.Large) }
     val textStyles = rememberGlasmioTextStyles(dynamicTypeSize = size)
+    val dynamicTypeSize = tr("Dynamic Type size")
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().consumeWindowInsets(contentPadding),
@@ -47,7 +48,7 @@ internal fun TypographyDemo(
                 onSelected = { size = it },
                 label = { it.displayName },
                 modifier = Modifier.padding(horizontal = 4.dp).semantics {
-                    contentDescription = "Dynamic Type size"
+                    contentDescription = dynamicTypeSize
                 },
             )
         }

@@ -387,27 +387,27 @@ private fun LiquidGlassPreviewCard() {
                 ) {
                     Spacer(Modifier.height(AppleParkSectionSpacing))
                     Text(
-                        text = "Welcome to Apple Park",
+                        text = tr("Welcome to Apple Park"),
                         style = IosTypography.title1.copy(fontWeight = FontWeight.Bold),
                         color = colors.content,
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Cupertino, California",
+                        text = tr("Cupertino, California"),
                         style = IosTypography.title1,
                         color = colors.secondaryContent,
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
-                        text = "Learn about the design and history of Apple Park, and discover its unique nature and beauty.",
+                        text = tr("Learn about the design and history of Apple Park, and discover its unique nature and beauty."),
                         style = IosTypography.subheadline,
                         color = colors.content,
                     )
 
                     Spacer(Modifier.height(AppleParkSectionSpacing))
                     AppleParkPreviewSection(
-                        title = "The Architecture",
-                        description = "Apple Park was made for walking and exploring. The innovative design elements emphasize openness and connection to nature.",
+                        title = tr("The Architecture"),
+                        description = tr("Apple Park was made for walking and exploring. The innovative design elements emphasize openness and connection to nature."),
                         imageResId = R.drawable.glass_preview_architecture,
                         aspectRatio = 1616f / 1080f,
                         contentColor = colors.content,
@@ -415,8 +415,8 @@ private fun LiquidGlassPreviewCard() {
 
                     Spacer(Modifier.height(AppleParkSectionSpacing))
                     AppleParkPreviewSection(
-                        title = "The Pond",
-                        description = "With gently lapping waves and a surrounding of trees, it’s one of the most serene spots on campus.",
+                        title = tr("The Pond"),
+                        description = tr("With gently lapping waves and a surrounding of trees, it’s one of the most serene spots on campus."),
                         imageResId = R.drawable.glass_preview_pond,
                         aspectRatio = 1620f / 1080f,
                         contentColor = colors.content,
@@ -424,8 +424,8 @@ private fun LiquidGlassPreviewCard() {
 
                     Spacer(Modifier.height(AppleParkSectionSpacing))
                     AppleParkPreviewSection(
-                        title = "The Rainbow",
-                        description = "One of the most iconic features of Apple Park, the Rainbow brings much joy to all who experience it.",
+                        title = tr("The Rainbow"),
+                        description = tr("One of the most iconic features of Apple Park, the Rainbow brings much joy to all who experience it."),
                         imageResId = R.drawable.glass_preview_rainbow,
                         aspectRatio = 1614f / 1803f,
                         contentColor = colors.content,
@@ -460,7 +460,7 @@ private fun LiquidGlassPreviewCard() {
             ) {
                 GlasmioToolbarActionGroup {
                     GlasmioIconButton(onClick = {}) {
-                        SfIcon("line.3.horizontal.decrease", "Filter")
+                        SfIcon("line.3.horizontal.decrease", tr("Filter"))
                     }
                 }
                 GlassSurface(
@@ -552,7 +552,7 @@ private fun OakRidgeRevealField(
         Spacer(Modifier.width(4.dp))
         if (revealedCount <= 0) {
             Text(
-                text = "Search",
+                text = tr("Search"),
                 style = IosTypography.body,
                 color = LocalGlassColors.current.tertiaryContent,
                 fontWeight = FontWeight.Medium,
@@ -672,7 +672,7 @@ private fun LiquidGlassDiffusionSliderRow(
     ) {
         LiquidGlassDiffusionEndpoint(
             symbol = "capsule.on.rectangle.liquid.glass",
-            description = "Clear",
+            description = tr("Clear"),
             size = iconSize,
             enabled = enabled,
             onClick = { onValueChange(0f) },
@@ -685,7 +685,7 @@ private fun LiquidGlassDiffusionSliderRow(
         )
         LiquidGlassDiffusionEndpoint(
             symbol = "capsule.on.rectangle.fill",
-            description = "Tinted",
+            description = tr("Tinted"),
             size = iconSize,
             enabled = enabled,
             onClick = { onValueChange(1f) },

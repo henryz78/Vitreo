@@ -41,6 +41,7 @@ import io.github.neoruaa.glasmio.ui.GlasmioEditableText
 @Composable
 internal fun TextEditingDemo(value: MutableState<TextFieldValue>, padding: PaddingValues) {
     val colors = LocalGlassColors.current
+    val chinese = LocalDemoChinese.current
     val scroll = rememberScrollState()
     BindSamplePageScroll(scroll)
     Box(Modifier.fillMaxSize().background(if (colors.isDark) Color.Black else Color.White)
@@ -52,7 +53,7 @@ internal fun TextEditingDemo(value: MutableState<TextFieldValue>, padding: Paddi
             textStyle = IosTypography.body.copy(color = colors.content, lineHeight = 20.sp),
             singleLine = false,
             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 16.dp)
-                .semantics { contentDescription = "Editable text" },
+                .semantics { contentDescription = "Editable text".tr(chinese) },
         )
     }
 }
@@ -68,6 +69,7 @@ internal class TextEditingDemoActions(
 internal fun textEditingDemoActions(value: MutableState<TextFieldValue>, backdrop: Backdrop): TextEditingDemoActions {
     val clipboard = LocalClipboardManager.current
     val accent = LocalGlassColors.current.accent
+    val chinese = LocalDemoChinese.current
     var linkSelection by remember { mutableStateOf(TextRange.Zero) }
     var linkDialogVisible by remember { mutableStateOf(false) }
     var link by remember { mutableStateOf(TextFieldValue("https://example.com")) }
@@ -81,27 +83,27 @@ internal fun textEditingDemoActions(value: MutableState<TextFieldValue>, backdro
             append(current.annotatedString.subSequence(end, current.text.length))
         }, TextRange(start + replacement.length))
     }
-    val actions = remember(value, clipboard) {
+    val actions = remember(value, clipboard, chinese) {
         fun selected() = value.value.let { it.text.substring(it.selection.min, it.selection.max) }
         listOf(
-            GlasmioCascadingMenuItem("Paste and Match\nStyle", "document.on.clipboard", onClick = {
+            GlasmioCascadingMenuItem("Paste and Match\nStyle".tr(chinese), "document.on.clipboard", onClick = {
                 clipboard.getText()?.text?.let(::replace)
             }),
-            GlasmioCascadingMenuItem("Add Link", "link", onClick = {
+            GlasmioCascadingMenuItem("Add Link".tr(chinese), "link", onClick = {
                 linkSelection = value.value.selection
                 linkDialogVisible = true
             }),
-            GlasmioCascadingMenuItem("Replace…", "character.cursor.ibeam", separatorBefore = true, children = listOf(
-                GlasmioCascadingMenuItem("Hello", onClick = { replace("Hello") }),
-                GlasmioCascadingMenuItem("Welcome", onClick = { replace("Welcome") }),
+            GlasmioCascadingMenuItem("Replace…".tr(chinese), "character.cursor.ibeam", separatorBefore = true, children = listOf(
+                GlasmioCascadingMenuItem("Hello".tr(chinese), onClick = { replace("Hello".tr(chinese)) }),
+                GlasmioCascadingMenuItem("Welcome".tr(chinese), onClick = { replace("Welcome".tr(chinese)) }),
             )),
-            GlasmioCascadingMenuItem("Writing Tools", "pencil.and.scribble", children = listOf(
-                GlasmioCascadingMenuItem("UPPERCASE", onClick = { replace(selected().uppercase()) }),
-                GlasmioCascadingMenuItem("lowercase", onClick = { replace(selected().lowercase()) }),
+            GlasmioCascadingMenuItem("Writing Tools".tr(chinese), "pencil.and.scribble", children = listOf(
+                GlasmioCascadingMenuItem("UPPERCASE".tr(chinese), onClick = { replace(selected().uppercase()) }),
+                GlasmioCascadingMenuItem("lowercase".tr(chinese), onClick = { replace(selected().lowercase()) }),
             )),
-            GlasmioCascadingMenuItem("AutoFill", "keyboard", children = listOf(
-                GlasmioCascadingMenuItem("Name", onClick = { replace("Alex") }),
-                GlasmioCascadingMenuItem("Email", onClick = { replace("alex@example.com") }),
+            GlasmioCascadingMenuItem("AutoFill".tr(chinese), "keyboard", children = listOf(
+                GlasmioCascadingMenuItem(if (chinese) "姓名" else "Name", onClick = { replace("Alex") }),
+                GlasmioCascadingMenuItem("Email".tr(chinese), onClick = { replace("alex@example.com") }),
             )),
         )
     }
@@ -109,11 +111,11 @@ internal fun textEditingDemoActions(value: MutableState<TextFieldValue>, backdro
         GlasmioAlertDialog(
             visible = linkDialogVisible,
             onDismissRequest = { linkDialogVisible = false },
-            title = "Add Link",
+            title = tr("Add Link"),
             backdrop = backdrop,
             buttons = listOf(
-                GlasmioAlertButtonSpec("Cancel", { linkDialogVisible = false }),
-                GlasmioAlertButtonSpec("Done", {
+                GlasmioAlertButtonSpec(tr("Cancel"), { linkDialogVisible = false }),
+                GlasmioAlertButtonSpec(tr("Done"), {
                     val current = value.value
                     val target = linkSelection.min.coerceIn(0, current.text.length)..linkSelection.max.coerceIn(0, current.text.length)
                     value.value = current.copy(annotatedString = AnnotatedString.Builder(current.annotatedString).apply {

@@ -82,6 +82,8 @@ internal fun MessageBubblesDemo(
     header: @Composable () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
+    val chinese = LocalDemoChinese.current
+    val reactionChoices = remember(chinese) { MessageReactions.map { it.copy(label = it.label.tr(chinese)) } }
     val messages = remember { mutableStateListOf<DemoMessage>().apply { addAll(initialMessages()) } }
     val customReactions = remember { mutableStateMapOf<Int, GlasmioMessageReaction>() }
     var nextId by remember { mutableIntStateOf(7) }
@@ -96,8 +98,8 @@ internal fun MessageBubblesDemo(
         editorMessageId = message.id
         editing = edit
         choosingReaction = false
-        quotedMessage = message.text
-        draft = TextFieldValue(if (edit) message.text else "")
+        quotedMessage = message.text.tr(chinese)
+        draft = TextFieldValue(if (edit) message.text.tr(chinese) else "")
     }
 
     fun updateMessage(id: Int, update: (DemoMessage) -> DemoMessage) {
@@ -115,19 +117,19 @@ internal fun MessageBubblesDemo(
         itemsIndexed(messages, key = { _, message -> message.id }) { index, message ->
             val showTail = messages.getOrNull(index + 1)?.outgoing != message.outgoing
             val actions = buildList {
-                add(GlasmioCascadingMenuItem("Reply", "arrowshape.turn.up.left", onClick = { openEditor(message, false) }))
+                add(GlasmioCascadingMenuItem(tr("Reply"), "arrowshape.turn.up.left", onClick = { openEditor(message, false) }))
                 if (message.outgoing && !message.resource) {
-                    add(GlasmioCascadingMenuItem("Edit", "pencil", onClick = { openEditor(message, true) }))
+                    add(GlasmioCascadingMenuItem(tr("Edit"), "pencil", onClick = { openEditor(message, true) }))
                 }
-                add(GlasmioCascadingMenuItem("Copy", "document.on.clipboard", onClick = {
-                    clipboard.setText(AnnotatedString(if (message.resource) "${message.text}\n12 songs" else message.text))
+                add(GlasmioCascadingMenuItem(tr("Copy"), "document.on.clipboard", onClick = {
+                    clipboard.setText(AnnotatedString(if (message.resource) "${message.text.tr(chinese)}\n${"12 songs".tr(chinese)}" else message.text.tr(chinese)))
                 }))
                 add(GlasmioCascadingMenuItem(
-                    if (message.pinned) "Unpin" else "Pin",
+                    tr(if (message.pinned) "Unpin" else "Pin"),
                     if (message.pinned) "pin.slash" else "pin",
                     onClick = { updateMessage(message.id) { it.copy(pinned = !it.pinned) } },
                 ))
-                add(GlasmioCascadingMenuItem("Delete", "trash", destructive = true, separatorBefore = true, onClick = {
+                add(GlasmioCascadingMenuItem(tr("Delete"), "trash", destructive = true, separatorBefore = true, onClick = {
                     messages.removeAll { it.id == message.id }
                     customReactions.remove(message.id)
                 }))
@@ -140,7 +142,7 @@ internal fun MessageBubblesDemo(
                     if (expanded) expandedId = message.id else if (expandedId == message.id) expandedId = null
                 },
                 actions = actions,
-                reactions = MessageReactions.take(6) + (customReactions[message.id] ?: MessageReactions.last()),
+                reactions = reactionChoices.take(6) + (customReactions[message.id] ?: reactionChoices.last()),
                 onMoreReactions = {
                     editorMessageId = message.id
                     editing = false
@@ -162,17 +164,17 @@ internal fun MessageBubblesDemo(
                     nextId = 7
                 },
                 modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-            ) { Text("Reset Messages") }
+            ) { Text(tr("Reset Messages")) }
         }
     }
     GlasmioAlertDialog(
         visible = editorMessageId != null,
         onDismissRequest = { editorMessageId = null },
-        title = if (choosingReaction) "Add Reaction" else if (editing) "Edit Message" else "Reply",
+        title = tr(if (choosingReaction) "Add Reaction" else if (editing) "Edit Message" else "Reply"),
         message = quotedMessage.takeUnless { editing || choosingReaction },
         buttons = listOf(
-            GlasmioAlertButtonSpec("Cancel", { editorMessageId = null }, GlasmioAlertButtonRole.Cancel),
-            GlasmioAlertButtonSpec(if (choosingReaction) "Add" else if (editing) "Save" else "Send", {
+            GlasmioAlertButtonSpec(tr("Cancel"), { editorMessageId = null }, GlasmioAlertButtonRole.Cancel),
+            GlasmioAlertButtonSpec(tr(if (choosingReaction) "Add" else if (editing) "Save" else "Send"), {
                 val index = messages.indexOfFirst { it.id == editorMessageId }
                 if (index >= 0) {
                     if (choosingReaction) {
@@ -188,7 +190,7 @@ internal fun MessageBubblesDemo(
         ),
     ) {
         GlasmioAlertFieldGroup {
-            GlasmioAlertTextField(draft, { draft = it }, placeholder = if (choosingReaction) "Emoji" else "Message")
+            GlasmioAlertTextField(draft, { draft = it }, placeholder = tr(if (choosingReaction) "Emoji" else "Message"))
         }
     }
 }
@@ -232,7 +234,7 @@ private fun DemoMessageRow(
                         modifier = Modifier.widthIn(max = maxWidth * 0.80f),
                         showTail = showTail,
                     ) {
-                        message.replyTo?.let { Text(it, style = IosTypography.caption, maxLines = 1) }
+                        message.replyTo?.let { Text(tr(it), style = IosTypography.caption, maxLines = 1) }
                         if (message.resource) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -240,16 +242,16 @@ private fun DemoMessageRow(
                             ) {
                                 SfIcon("music.note", null, size = 36.dp)
                                 Column {
-                                    Text(message.text, style = IosTypography.headline)
-                                    Text("12 songs", style = IosTypography.subheadline)
+                                    Text(tr(message.text), style = IosTypography.headline)
+                                    Text(tr("12 songs"), style = IosTypography.subheadline)
                                 }
                             }
-                        } else Text(message.text)
+                        } else Text(tr(message.text))
                     }
                 },
             )
         }
-        val status = listOfNotNull("Pinned".takeIf { message.pinned }, reaction?.label).joinToString(" · ")
+        val status = listOfNotNull(tr("Pinned").takeIf { message.pinned }, reaction?.label).joinToString(" · ")
         if (status.isNotEmpty()) {
             Text(
                 status,

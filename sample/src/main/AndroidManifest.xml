@@ -1,5 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="Vitreo" android:icon="@mipmap/ic_launcher" android:theme="@style/Theme.Glasmio" android:allowBackup="false" android:supportsRtl="true">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <application android:label="Vitreo" android:icon="@mipmap/ic_launcher" android:localeConfig="@xml/locales_config" tools:targetApi="tiramisu" android:theme="@style/Theme.Glasmio" android:allowBackup="false" android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

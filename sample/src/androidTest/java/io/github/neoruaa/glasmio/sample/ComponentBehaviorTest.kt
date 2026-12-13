@@ -3634,10 +3634,10 @@ class SampleNavigationBehaviorTest {
         rule.onNode(tab and hasContentDescription("Materials")).performClick()
         awaitDisplayed(hasText("Regular Small"))
         rule.onNode(tab and hasContentDescription("About")).performClick().assertIsSelected()
-        awaitDisplayed(hasText("Apache License 2.0"))
+        awaitDisplayed(hasText("Library modules"))
         rule.activityRule.scenario.recreate()
         rule.waitUntil(30_000) {
-            rule.onAllNodesWithText("Apache License 2.0").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            rule.onAllNodesWithText("Library modules").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
         }
         rule.onNode(tab and hasContentDescription("About")).assertIsSelected()
         rule.onNodeWithContentDescription("Search").performClick()

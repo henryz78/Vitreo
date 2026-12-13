@@ -14,6 +14,7 @@ internal data class DemoPreferences(
     val rtl: Boolean = false,
     val separateNavigationItem: Boolean = true,
     val alwaysExpandNavigationBar: Boolean = false,
+    val language: DemoLanguage = DemoLanguage.System,
 ) {
     val hdrOutput: Boolean get() = hdrEffects && !reduceTransparency
 
@@ -28,6 +29,7 @@ internal data class DemoPreferences(
             .putBoolean("rtl", rtl)
             .putBoolean("separateNavigationItem", separateNavigationItem)
             .putBoolean("alwaysExpandNavigationBar", alwaysExpandNavigationBar)
+            .putString("language", language.storageValue)
         if (synchronous) editor.commit() else editor.apply()
     }
 
@@ -45,6 +47,7 @@ internal data class DemoPreferences(
                 rtl = values.getBoolean("rtl", false),
                 separateNavigationItem = values.getBoolean("separateNavigationItem", true),
                 alwaysExpandNavigationBar = values.getBoolean("alwaysExpandNavigationBar", false),
+                language = DemoLanguage.fromStorage(values.getString("language", null)),
             )
         }
     }
