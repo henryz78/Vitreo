@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Themed icon (Android 13+): the two glass panes of the launcher artwork. The back pane stops
+     2.5 dp short of the front pane, so the front one reads as lying on top. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M40.3,32.7 H57.4 A7.6,7.6 0 0 1 65,40.3 V40.5 H50.6 A10.1,10.1 0 0 0 40.5,50.6 V65 H40.3 A7.6,7.6 0 0 1 32.7,57.4 V40.3 A7.6,7.6 0 0 1 40.3,32.7 Z M50.6,43 H67.7 A7.6,7.6 0 0 1 75.3,50.6 V67.7 A7.6,7.6 0 0 1 67.7,75.3 H50.6 A7.6,7.6 0 0 1 43,67.7 V50.6 A7.6,7.6 0 0 1 50.6,43 Z" />
+</vector>
