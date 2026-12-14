@@ -4,7 +4,11 @@ Performance changes must preserve the perceived motion, live layout, glass depth
 
 ## Shader source lifetime
 
-`NativeControlLens` and `nativeAtlasNavigationFilter` retain immutable shader sources in the existing `BackdropEffectScopeImpl` resource store. RuntimeShader validation, uniform updates and RenderEffect snapshots still run for every effect update. Resources clear with the shader cache when the scope resets.
+`NativeControlLens`, `nativeAtlasNavigationFilter` and `sidebarGlass` retain immutable shader sources in the existing `BackdropEffectScopeImpl` resource store. Each effect update validates its program, writes live uniforms and snapshots the RenderEffect. Resources clear with the shader cache when the scope resets.
+
+Each mip kernel lazily builds up to four texture sources for its combinations of color decoding and linear sampling. All levels and surfaces using that kernel share the source text. Each level keeps its own shader, dimensions, weights and effect.
+
+Plain default-field materials retain endpoint uniforms only for the same shader instance, cache revision and bit-identical endpoint parameters. A single appearance still updates opacity. A mixed appearance updates both opacities and the mix. Custom fields, fill layers, tint matrices and source recipes invalidate this reuse.
 
 A reset scope hands its compiled programs to a per-thread `RuntimeShaderPool`, keyed by the complete source. A new scope that needs the same source takes one instead of compiling it again on the main thread; this happens on every push/pop that recreates the tab bar or header buttons. Before reuse every float and int uniform is written to zero, the state of a freshly compiled builder. Programs with a child other than `content`, color uniforms or declarations the linear parser does not recognize are never shared. Parse only when a program is reused, never while a scope detaches. Effects and paints created earlier keep their own uniform snapshots.
 
@@ -15,6 +19,10 @@ A regular material source depends on the **complete field source**, managed-colo
 Control sources depend on their resting/small/tab/precomposed/color variants and shared-stage capability; generated Gaussian sources also depend on tap limit and plane mode. Each Gaussian axis retains its own shader and uniforms while sharing its immutable source.
 
 Atlas sampling sources are initialized only for the selected layout, lookup capacity, sampler and color mode. Keep the fixed variant set and preserve the complete generated source.
+
+On API 36 and later, regular hardware atlases can use the same program for the optical pass, the full-resolution material and the stored pair. A negative output scale selects optical evaluation. Its output origin and size describe the crop in atlas pixels. A negative last level selects the stored pair, where both entries retain the same texel pitch. Take the optical RenderEffect snapshot before replacing its uniforms for completion. Always clear inactive shadow and tint inputs when the next surface has a different recipe.
+
+Each mip level snapshots the same mutable kernel builder after updating its own grid. The plain material uniform cache belongs to one shader identity and revision. Changes to an endpoint, the number of appearances or a different use of the builder require a full upload. The ordinary press mask omits the capsule field only when no capsule is supplied.
 
 Active Tab scene and consumer programs share their source across the held endpoint. At zero rest, the background transfer returns the original zero-body composition before reading the omitted blur plane. Keep the blur kernel, source uniforms and resting optical endpoint unchanged.
 
@@ -43,6 +51,8 @@ live capture -> Gaussian H/V -> scene image -> spectral lens output
 A moved `DrawBackdropNode` keeps its source recordings when their recording signature is unchanged. A `LayerBackdrop` signature is its source-to-consumer matrix. A `sampledColor` host marks its layer `fillsBoundsUniformly`, and for axis-aligned transforms its signature lists only the fill edges inside the consumer's padded region. The region is the padded base capture, plus the material output when no texture is materialized. Equal signatures record identical pixels, so HWUI reuses the filtered layers instead of repeating every pass. Combined sources compare every member, and the auxiliary plane is included. Unknown sources, unfiltered layers, standalone luminance probes, sample bounds and custom backdrop callbacks return no signature and record after every move as before. The luminance source and probe derive from the same recording and remain eligible. Keep the region at least as large as every source recording: an underestimated region would reuse pixels that changed. Mark a layer uniform only when its owner records exactly one color over its bounds. See the [Controls comparison](../.local-research/perf-20261105/README.md).
 
 Source-observer dispatch retains a membership snapshot. Rebuild it when observers attach or detach, preserving notification order and safe removal during callbacks.
+
+The default `LayerBackdrop` capture without an auxiliary plane can re-record just its private base while replaying the live mip and packing nodes. Preserve the first tile and packing callbacks for arbitrary captures, including ones that mutate the recording layer. Changing the grid, hardware recording context or source support invalidates reuse.
 
 `NativeGlassMipAtlas` retains Compose wrappers for its immutable Android `RenderEffect` instances. Source-only redraws reuse those wrappers instead of replacing unchanged RenderNode filters. Keep compatibility producers lazy, preserve every pass and texture barrier, and create new wrappers with a new atlas/filter snapshot.
 
@@ -76,6 +86,10 @@ The fixed tint-mask Bezier uses four clamped Newton iterations instead of twelve
 
 ## Native field arithmetic
 
+Menu convolution needs one padded row and a rolling window of `2 * radius + 1` horizontally filtered rows. Resolve a row as soon as its lower halo arrives, then reuse its oldest input slot. The padded row doubles as the vertical output before normalization. Keep the original sample lattice and the center-first order of symmetric pairs on both axes.
+
+Navigation contact fields compare four adjacent cells together on ARM64. Preserve the first winning edge on ties, including at exact vertices. The three grid buckets keep independent textures and generations. They share one synchronous FP16 upload buffer per container. See the [field comparison](../.local-research/field-performance-20261213/).
+
 The AArch64 field blur processes independent lanes with NEON while retaining the scalar Float32 tap order. Keep `-ffp-contract=off`, exact square roots and division, the normal-length threshold, scalar remainder handling and the portable fallback. Do not introduce reciprocal estimates, fused operations, fewer taps, coarser fields or changed contour tolerances. This path is architecture-specific arithmetic, not an emulator renderer policy.
 
 Navigation union paths keep the result of the 20-step bisection for every contour root. `RootSearch` reaches it with fewer field evaluations: a hinted window and a safeguarded Illinois iteration enclose the sign change, then the bisection is replayed and only midpoints within the rounding-noise band (`kNavigationFieldNoise`) around that bracket are evaluated. Misaligned capsules, grazing rays near an endpoint and any evaluation that contradicts monotonicity run the plain bisection. On AArch64, four searches share one NEON field evaluation whose lanes repeat the scalar operations, comparisons and NaN rules. The native side returns closed contours in a float array that Kotlin replays into the `Path`. Changes must keep the emitted contours byte-identical to the plain bisection on both the NEON and scalar paths. Raising the noise band only costs evaluations; lowering it below the observed rounding noise breaks the replay. See the [navigation path probes](../.local-research/perf-20261104/navpath/) (`pcompare.sh`, `fuzz.cpp`, `harness_real.cpp`).
@@ -84,9 +98,15 @@ Subdivision roots that are never emitted only decide whether a chord is accepted
 
 ## Composition and measurement
 
+Top tabs reuse label widths, offsets and centers for the same measured widths, density and available space. Header placement reads both endpoints during tracking and the current owner while settling. Keep the previous origin for outgoing groups.
+
+Adaptive segmented controls locate the two visible neighbors in one scan, using the live cell bounds and the original item indices for interpolation. Rebuild the spring list in its original order and check running state on every update. See the [component geometry comparison](../.local-research/component-performance-20261213/).
+
 Live palettes, semantic foregrounds and material contexts use tracked composition locals. Propagate every value change to actual readers while allowing unrelated application content to remain composed. Keep luminance ownership, callbacks, animation clocks and material interpolation unchanged.
 
-Sheet dialog attributes depend on the window and dark-mode policy; apply them when those keys change. Sheet offset and glass fraction still drive their existing layout and rendering paths.
+On API 36 and later, sheet and menu windows follow the presenting window's color mode and requested HDR headroom. This keeps a live source drawn across the window boundary in the same working space. Sheet cells read animated vibrancy in drawing. Composition observes the fully vibrant and opaque boundaries, and palette readers still receive the interpolated table color. The layout uses the current detent height throughout a drag.
+
+The paired menu shader first snapshots the regular pyramid and then reads the packed original and optical images. An empty transition extent selects the original unwarped material at handoff. The output inset shifts the raster origin and the layer placement in opposite directions. Retain the source coordinates, the complete logical clip, both spectral extremes and the original field precision. See the [cold Release comparison](../.local-research/cold-20261213/comparison.md).
 
 Cascading-menu width remains measured during composition with the current collections and text styles. Let `TextMeasurer` revalidate its own cache when asynchronously resolved fonts change; title/style keys alone do not cover that invalidation. Preserve the original measurement constraints and width formula.
 

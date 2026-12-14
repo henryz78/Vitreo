@@ -97,7 +97,6 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.drawPlainBackdrop
 import io.github.neoruaa.glasmio.glass.render.isRuntimeShaderSupported
 import io.github.neoruaa.glasmio.glass.render.sampleBackdropLuminance
-import com.kyant.capsule.ContinuousRoundedRectangle
 import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.glass.InteractiveHighlight
 import kotlinx.coroutines.launch
@@ -423,12 +422,9 @@ fun <T> GlasmioNavigationBar(
     val containerColor = colors.container
     val tabsBackdrop = rememberLayerBackdrop()
     val ownBarBackdrop = rememberLayerBackdrop()
-    val lensSource = rememberControlLensSource(active = appearance.usesRefraction)
-    val surfaceBackdrop = if (LocalIosSheetMaterialContext.current != null) lensSource.backdrop else backdrop
-    val lensOverlay = rememberSheetControlLensOverlay()
     val bottomContact = LocalBottomControlContact.current
     val sourceBackdrop = rememberCombinedBackdrop(
-        lensSource.backdrop,
+        backdrop,
         bottomContact?.materialBackdrop ?: ownBarBackdrop,
     )
     // Background and selected-content portals retain separate, unfiltered source planes.
@@ -453,8 +449,6 @@ fun <T> GlasmioNavigationBar(
     ProvideGlassMaterialContext(materialContext) {
     BoxWithConstraints(
         modifier.then(widthModifier).height(surfaceHeight)
-            .then(lensSource.modifier)
-            .then(lensOverlay?.anchorModifier ?: Modifier)
             .onGloballyPositioned { dragCoordinateSpace.value = it },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -795,12 +789,12 @@ fun <T> GlasmioNavigationBar(
         )
         val sharesContactSurface = contactMember?.sharesSurface == true
         val morphLuminanceModifier = remember(
-            surfaceBackdrop, materialContext.luminanceState, morphing, sharesContactSurface, navigationVisualBounds,
+            backdrop, materialContext.luminanceState, morphing, sharesContactSurface, navigationVisualBounds,
             navigationSurfaceSize,
         ) {
             val luminance = materialContext.luminanceState
             if (morphing && !sharesContactSurface && luminance != null) Modifier.sampleBackdropLuminance(
-                backdrop = surfaceBackdrop, luminanceState = luminance,
+                backdrop = backdrop, luminanceState = luminance,
                 sampleBounds = {
                     val size = navigationSurfaceSize.value
                     if (size.isEmpty()) Rect.Zero else navigationVisualBounds(size)
@@ -812,7 +806,7 @@ fun <T> GlasmioNavigationBar(
             { panelPressScale.value }
         }
         val morphingNavigationGlass = rememberMorphingNavigationGlass(
-            backdrop = surfaceBackdrop,
+            backdrop = backdrop,
             active = morphing && !sharesContactSurface,
             shape = Capsule(),
             tint = containerColor,
@@ -824,7 +818,7 @@ fun <T> GlasmioNavigationBar(
         )
         val navigationGlassModifier = if (sharesContactSurface) Modifier.graphicsLayer(pressLayerBlock)
         else if (morphing) morphingNavigationGlass else remember(
-            surfaceBackdrop,
+            backdrop,
             containerColor,
             isLight,
             navigationInnerShadows,
@@ -834,7 +828,7 @@ fun <T> GlasmioNavigationBar(
             materialContext,
         ) {
             Modifier.navigationGlassBackground(
-                backdrop = surfaceBackdrop,
+                backdrop = backdrop,
                 shape = { Capsule() },
                 containerColor = containerColor,
                 navigationMaterial = appearance.usesBackdrop,
@@ -1159,7 +1153,7 @@ fun <T> GlasmioNavigationBar(
             }
         }
 
-        val indicator: @Composable BoxScope.() -> Unit = {
+        if (hasSelection || compactMode) {
             CompositionLocalProvider(LocalViewConfiguration provides navigationViewConfiguration) {
                 Box(
                     modifier = Modifier
@@ -1180,13 +1174,6 @@ fun <T> GlasmioNavigationBar(
                 }
             }
         }
-        val isLifted by remember(selectionPressProgressState) {
-            derivedStateOf { selectionPressProgressState.value > 0f }
-        }
-        PlaceControlLens(
-            lensOverlay.takeIf { appearance.usesRefraction }, active = { hasSelection && isLifted },
-            visible = hasSelection || compactMode, content = indicator,
-        )
         if (!compactMode) CompositionLocalProvider(LocalViewConfiguration provides navigationViewConfiguration) {
             // Keep input stationary and full-width while the lens moves to the pressed tab.
             // Per-item click semantics and keyboard activation remain in the content row.
@@ -1217,25 +1204,6 @@ fun <T> GlasmioNavigationBar(
         }
         if (hasSelection && appearance.usesRefraction && isRuntimeShaderSupported()) {
             NavigationIndicatorLensWarmup(isDark = !isLight)
-            var warmed by remember { mutableStateOf(false) }
-            if (!warmed) {
-                LaunchedEffect(Unit) {
-                    withFrameNanos { }
-                    withFrameNanos { warmed = true }
-                }
-                Box(
-                    Modifier
-                        .size(24.dp, 24.dp)
-                        .clearAndSetSemantics { }
-                        .graphicsLayer { alpha = 0.004f }
-                        .drawPlainBackdrop(
-                            backdrop = emptyBackdrop(),
-                            shape = { ContinuousRoundedRectangle(8.dp) },
-                            samplingScale = { _, _ -> 0.5f },
-                            effects = { warmupNativeSheetGlass(!isLight, appearance.resolvedGlassDiffusion) },
-                        ),
-                )
-            }
         }
 
     }
@@ -1367,12 +1335,12 @@ private fun <T> FullTabContent(
         val edges = expandedTabs.contentEdges
         if (edges != null) {
             val progress = compactProgress.value
-            val boundaries = edges.mapIndexed { index, edge ->
-                lerp(edge, index * compactTabWidthPx, progress).roundToInt().coerceIn(0, constraints.maxWidth)
+            val boundaries = IntArray(edges.size) { index ->
+                lerp(edges[index], index * compactTabWidthPx, progress).roundToInt().coerceIn(0, constraints.maxWidth)
             }
-            val placeables = measurables.mapIndexed { index, measurable ->
+            val placeables = Array(measurables.size) { index ->
                 val right = if (index == measurables.lastIndex) constraints.maxWidth else boundaries[index + 1]
-                measurable.measure(androidx.compose.ui.unit.Constraints.fixed(right - boundaries[index], constraints.maxHeight))
+                measurables[index].measure(androidx.compose.ui.unit.Constraints.fixed(right - boundaries[index], constraints.maxHeight))
             }
             return@Layout layout(constraints.maxWidth, constraints.maxHeight) {
                 placeables.forEachIndexed { index, placeable -> placeable.placeRelative(boundaries[index], 0) }
@@ -1385,7 +1353,7 @@ private fun <T> FullTabContent(
         } else 0f
         // Keep targets inside both the visual item and the neighboring center midpoints.
         val starts = IntArray(measurables.size)
-        val placeables = measurables.mapIndexed { index, measurable ->
+        val placeables = Array(measurables.size) { index ->
             val visualStart = (index * step).roundToInt()
             val slotStart = if (index == 0) 0 else {
                 (itemWidth / 2f + (index - 0.5f) * step).roundToInt()
@@ -1396,7 +1364,7 @@ private fun <T> FullTabContent(
             val hitStart = maxOf(slotStart, visualStart)
             val hitEnd = minOf(slotEnd, visualStart + itemWidth)
             starts[index] = hitStart
-            measurable.measure(
+            measurables[index].measure(
                 androidx.compose.ui.unit.Constraints.fixed(
                     (hitEnd - hitStart).coerceAtLeast(0), constraints.maxHeight,
                 ),
