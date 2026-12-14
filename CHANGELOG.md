@@ -1,5 +1,14 @@
 # Changelog
 
+## Vitreo 0.1.2
+
+- Sync with upstream Glasmio `main` at `ee23c72`.
+- Fix an occasional crash when a message's context menu opens or closes in the Messages demo, when the Tapback bubbles pass through tiny animated sizes (upstream #22).
+- Add `showScrollBar` to `GlasmioPinnedListPage`, `GlasmioPinnedPage` and `GlasmioPageBody`, to hide the page scroll bar (upstream #24).
+- Fix control lens backgrounds in sheets and correct navigation backdrop and contact bounds.
+- Reduce glass rendering, field computation and layout work, share optical programs and keep live mip passes.
+- The Demo's Navigation page shows Search as the tab bar's trailing item.
+
 ## Vitreo 0.1.1
 
 - Translate the Demo into Simplified Chinese. It follows the system language, and a Language row in Settings switches between System, English and 简体中文 without restarting.
