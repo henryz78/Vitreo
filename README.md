@@ -36,7 +36,7 @@ Glasmio implements these effects and interactions independently for Android; it 
 | --- | --- | --- |
 | ![Sheet opening, expanding and dismissing](docs/images/showcase/sheet-motion.gif) | ![Text selection and expanded editing toolbar](docs/images/showcase/text-toolbar.gif) | ![Liquid menu opening and closing](docs/images/showcase/menu.gif) |
 
-All six libraries share version `0.1.2` and the Maven group `io.github.henryz78.vitreo`.
+All six libraries share version `0.1.3` and the Maven group `io.github.henryz78.vitreo`.
 
 ## Demo app
 
@@ -108,8 +108,8 @@ Then declare the modules you need:
 
 ```kotlin
 dependencies {
-    implementation("io.github.henryz78.vitreo:vitreo-scaffold:0.1.2")
-    implementation("io.github.henryz78.vitreo:vitreo-preference:0.1.2")
+    implementation("io.github.henryz78.vitreo:vitreo-scaffold:0.1.3")
+    implementation("io.github.henryz78.vitreo:vitreo-preference:0.1.3")
 }
 ```
 

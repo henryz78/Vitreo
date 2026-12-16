@@ -1,5 +1,16 @@
 # Changelog
 
+## Vitreo 0.1.3
+
+- Sync with upstream Glasmio 0.1.7 (`main` at `45bb3f4`).
+- Add page controls, determinate progress views, multi-column picker wheels, date and time pickers, calendars, and empty, loading and search-unavailable views.
+- Add slider ticks, detents, selectable ranges and a thumbless style. Add leading and trailing list swipe actions with destructive styles and optional full-swipe activation.
+- Add dot, count and text badges to header actions, tab bars and sidebar rows.
+- Keep page flings moving through release and the page edge (upstream #25), and streamline control rendering and scroll rebounds (upstream #23).
+- Keep the Tapback outline when a path union fails.
+- Reduce glass rendering work with smaller mip passes, retained backings, split menu morph stages and rasterized cross-window sheet backdrops.
+- The Demo adds Indicators and Pickers pages and uses the new sliders, swipe actions and empty views. Their text is translated into Simplified Chinese.
+
 ## Vitreo 0.1.2
 
 - Sync with upstream Glasmio `main` at `ee23c72`.
