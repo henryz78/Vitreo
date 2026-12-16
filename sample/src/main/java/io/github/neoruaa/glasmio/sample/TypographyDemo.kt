@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import io.github.neoruaa.glasmio.core.IosDynamicTypeSize
 import io.github.neoruaa.glasmio.core.IosTextStyle
 import io.github.neoruaa.glasmio.core.rememberGlasmioTextStyles
+import io.github.neoruaa.glasmio.scaffold.rememberGlasmioFlingBehavior
 import io.github.neoruaa.glasmio.ui.GlasmioPopUpButton
 
 @Composable
@@ -36,6 +37,7 @@ internal fun TypographyDemo(
     val dynamicTypeSize = tr("Dynamic Type size")
     LazyColumn(
         state = listState,
+        flingBehavior = rememberGlasmioFlingBehavior(),
         modifier = Modifier.fillMaxSize().consumeWindowInsets(contentPadding),
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(20.dp),

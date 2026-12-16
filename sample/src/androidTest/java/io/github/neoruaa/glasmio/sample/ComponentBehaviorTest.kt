@@ -44,6 +44,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.InterceptPlatformTextInput
@@ -74,11 +77,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
 import io.github.neoruaa.glasmio.core.GlasmioTheme
 import io.github.neoruaa.glasmio.core.GlassAppearance
 import io.github.neoruaa.glasmio.core.IosTypography
@@ -1377,6 +1382,55 @@ class ComponentBehaviorTest {
             }
         } finally {
             increase.performTouchInput { up() }
+        }
+    }
+
+    @Test fun pageFlingMovesOnReleaseAndHandsOffAtTheEdgeWithoutStretchingUnderAParent() {
+        val state = LazyListState()
+        val clock = rule.mainClock
+        var crossing: Long? = null
+        var handoff: Long? = null
+        val parent = object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.SideEffect && available.y < -.5f && crossing == null) {
+                    crossing = clock.currentTime
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                handoff = clock.currentTime
+                repeat(6) { withFrameNanos { } }
+                return available
+            }
+        }
+        content {
+            GlasmioListPage(Modifier.size(300.dp, 312.dp).nestedScroll(parent).testTag("page"), state = state) {
+                items(10) { Spacer(Modifier.fillMaxWidth().height(52.dp).testTag("row-$it")) }
+            }
+        }
+        val page = rule.onNodeWithTag("page")
+        clock.autoAdvance = false
+        try {
+            page.performTouchInput {
+                down(Offset(centerX, height * .86f))
+                repeat(10) { moveBy(Offset(0f, -height * .053f), 16) }
+            }
+            val released = rule.onNodeWithTag("row-4").fetchSemanticsNode().positionInRoot.y
+            page.performTouchInput { up() }
+            clock.advanceTimeByFrame()
+            assertTrue(rule.onNodeWithTag("row-4").fetchSemanticsNode().positionInRoot.y < released)
+            clock.advanceTimeUntil(1000) { handoff != null }
+            assertNotNull(crossing)
+            assertEquals(crossing, handoff)
+            val bottom = page.fetchSemanticsNode().boundsInRoot.bottom
+            repeat(6) {
+                clock.advanceTimeByFrame()
+                val last = rule.onNodeWithTag("row-9").fetchSemanticsNode()
+                assertEquals(bottom, last.positionInRoot.y + last.size.height, 1f)
+            }
+        } finally {
+            clock.autoAdvance = true
         }
     }
 
@@ -3612,6 +3666,36 @@ class SampleNavigationBehaviorTest {
         rule.onNode(hasScrollAction() and SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex) and
             hasAnyAncestor(hasTestTag("component-catalog"))).performScrollToNode(entry)
         rule.onNode(entry).assertIsDisplayed().performClick()
+    }
+
+    @Test fun liquidGlassSettingsSliderPersistsContinuousValuesAndItsDefaultDetent() {
+        val context = rule.activity.applicationContext
+        val initial = DemoPreferences.load(context, systemDark = false)
+        try {
+            initial.copy(reduceTransparency = false, glassDiffusion = DefaultGlassDiffusion).save(context)
+            rule.activityRule.scenario.recreate()
+            awaitSampleHome()
+            rule.onNode(tab and hasContentDescription("Settings")).performClick()
+            awaitDisplayed(hasTestTag("settings-liquid-glass")).performClick()
+
+            val slider = hasTestTag("liquid-glass-diffusion-slider")
+            awaitDisplayed(hasTestTag("liquid-glass-settings-content")).performScrollToNode(slider)
+            awaitDisplayed(slider).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(.37f)) }
+            rule.runOnIdle {
+                assertEquals(.37f, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
+            }
+            rule.onNode(slider).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(.51f)) }
+            rule.runOnIdle {
+                assertEquals(DefaultGlassDiffusion, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
+            }
+            rule.onNodeWithContentDescription("Tinted").performClick()
+            rule.runOnIdle {
+                assertEquals(1f, DemoPreferences.load(context, systemDark = false).glassDiffusion, .001f)
+            }
+        } finally {
+            initial.save(context)
+            rule.activityRule.scenario.recreate()
+        }
     }
 
     @Test fun catalogGlassPreviewOpensMaterialsAndReturnsHome() {
