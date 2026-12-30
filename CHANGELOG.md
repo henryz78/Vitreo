@@ -1,5 +1,17 @@
 # Changelog
 
+## Vitreo 0.1.4
+
+- Sync with upstream Glasmio 0.1.8 (`main` at `ee1e020`).
+- Pages and sheets now use UIKit-style scroll edges by default. To keep the progressive blur, provide `GlasmioTopBarEffect.ProgressiveBlur` through `LocalGlasmioTopBarEffect`.
+- Add toast banners, an activity indicator, a button loading state, a color well, a list section index, search scopes and removable search tokens.
+- Add per-item bottom bar icons and title display modes. Keep retained tabs and sidebar placement stable during back navigation, and keep search results above the keyboard.
+- Refine pop-up and cascading menu motion, sheet detents, sliders, switches, segmented controls, date selection, page controls and the color picker. Release touch input when a menu or sheet starts closing.
+- Support unbounded text fields with parent scrolling during selection. Keep picker wheel gestures and rebound inside the picker.
+- Render control glass in a single pass, cache static backdrops and highlights, reuse popover backdrop levels and skip idle slider captures.
+- Remove `LiquidMenuMorphMotion.updateClosingPoint`, a low-level menu animation function.
+- The Demo adds a Toast page, and more sheet, slider and calendar examples. New text is translated into Simplified Chinese, and the search index follows pinyin in Chinese.
+
 ## Vitreo 0.1.3
 
 - Sync with upstream Glasmio 0.1.7 (`main` at `45bb3f4`).
