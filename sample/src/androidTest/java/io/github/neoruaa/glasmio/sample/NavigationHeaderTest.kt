@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -56,6 +59,37 @@ class NavigationHeaderTest {
     private var menuAnchor: GlasmioMenuAnchorState? = null
     private var bodyColor by mutableStateOf(Color.White)
     private var usesIconSlot = false
+
+    @Test fun measuredInsertAndCompactModesResolveTitleAndBackgroundTogether() {
+        lateinit var list: LazyListState
+        lateinit var header: GlasmioTitleTransitionState
+        var mode by mutableStateOf(GlasmioTitleMode.Large)
+        rule.setContent {
+            list = rememberLazyListState()
+            header = rememberGlasmioTitleTransitionState(list, mode)
+            LazyColumn(Modifier.height(150.dp), state = list) {
+                item { Spacer(Modifier.fillMaxWidth().height(60.dp)) }
+                item { Spacer(Modifier.fillMaxWidth().height(300.dp)) }
+            }
+        }
+        fun checkAt(offset: Int, title: Float, background: Float) {
+            rule.runOnIdle { list.requestScrollToItem(0, offset) }
+            rule.runOnIdle {
+                assertEquals(title, header.title.value, .001f)
+                assertEquals(background, header(), .001f)
+            }
+        }
+        val insert = rule.runOnIdle { list.layoutInfo.visibleItemsInfo.first().size }
+        checkAt(insert - 1, 0f, 0f)
+        checkAt(insert, 1f, 1f)
+        checkAt(0, 0f, 0f)
+        rule.runOnIdle { mode = GlasmioTitleMode.OnScroll }
+        checkAt(0, 0f, 0f)
+        checkAt(1, 1f, 1f)
+        rule.runOnIdle { mode = GlasmioTitleMode.Fixed }
+        checkAt(0, 1f, 0f)
+        checkAt(1, 1f, 1f)
+    }
 
     private fun rawClockPlacementControl(): Boolean =
         androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("scaffoldRawBoth") == "true"
@@ -488,33 +522,63 @@ class NavigationHeaderTest {
         rule.runOnIdle { assertEquals(listOf("body", "bottom", "top"), mounts.sorted()) }
     }
 
+    @Test fun defaultHeaderCoversTheFirstPixelAndPreservesHighlightHue() {
+        org.junit.Assume.assumeTrue(supportsLiquidGlassShaders())
+        val orange = Color(1f, .6f, .2f)
+        rule.setContent {
+            GlasmioTheme {
+                GlasmioScaffold(
+                    modifier = Modifier.size(160.dp).testTag("film-edges"),
+                    topBar = { Spacer(Modifier.fillMaxWidth().height(60.dp)) },
+                    containerColor = orange,
+                    edgeBlur = true,
+                ) {}
+            }
+        }
+        val image = rule.onNodeWithTag("film-edges").captureToImage().toPixelMap()
+        val x = image.width / 2
+        val interior = image[x, image.height / 8]
+        assertEquals(1f, interior.red, .02f)
+        assertEquals(.552f, interior.green, .02f)
+        assertEquals(.104f, interior.blue, .02f)
+        for (column in listOf(0, x, image.width - 1)) {
+            val first = image[column, 0]
+            assertEquals(interior.green, first.green, .012f)
+            assertEquals(interior.blue, first.blue, .012f)
+        }
+        assertEquals(orange.blue, image[x, image.height / 2].blue, .01f)
+    }
+
     @Test fun scaffoldEdgeBlurCompositesContainerAndReversesTheBottomGradient() {
         org.junit.Assume.assumeTrue(supportsLiquidGlassShaders())
         var container by mutableStateOf(Color.Blue)
         rule.setContent {
-            GlasmioTheme {
-                GlasmioBackdropHost(
-                    modifier = Modifier.size(160.dp).testTag("edge-scaffold"),
-                    sampledContent = {
-                        Spacer(Modifier.fillMaxSize().drawBehind {
-                            val stripe = 4.dp.toPx()
-                            drawRect(Color.Black)
-                            var x = 0f
-                            while (x < size.width) {
-                                drawRect(Color.White, Offset(x, 0f), Size(stripe, size.height))
-                                x += 2 * stripe
-                            }
-                        })
-                    },
-                    overlayContent = {
-                        GlasmioScaffold(
-                            topBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
-                            bottomBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
-                            containerColor = container,
-                            edgeBlur = true,
-                        ) {}
-                    },
-                )
+            assertEquals(GlasmioTopBarEffect.UIKit, LocalGlasmioTopBarEffect.current)
+            CompositionLocalProvider(LocalGlasmioTopBarEffect provides GlasmioTopBarEffect.ProgressiveBlur) {
+                GlasmioTheme {
+                    GlasmioBackdropHost(
+                        modifier = Modifier.size(160.dp).testTag("edge-scaffold"),
+                        sampledContent = {
+                            Spacer(Modifier.fillMaxSize().drawBehind {
+                                val stripe = 4.dp.toPx()
+                                drawRect(Color.Black)
+                                var x = 0f
+                                while (x < size.width) {
+                                    drawRect(Color.White, Offset(x, 0f), Size(stripe, size.height))
+                                    x += 2 * stripe
+                                }
+                            })
+                        },
+                        overlayContent = {
+                            GlasmioScaffold(
+                                topBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
+                                bottomBar = { Spacer(Modifier.fillMaxWidth().height(40.dp)) },
+                                containerColor = container,
+                                edgeBlur = true,
+                            ) {}
+                        },
+                    )
+                }
             }
         }
         fun pixels() = rule.onNodeWithTag("edge-scaffold").captureToImage().toPixelMap()
@@ -586,6 +650,7 @@ class NavigationHeaderTest {
     }
 
     @Test fun pageOwnedBlurPreservesColorsAndMovesIndependentlyOfTheSharedToolbar() {
+        var effect by mutableStateOf(GlasmioTopBarEffect.ProgressiveBlur)
         var edge by mutableFloatStateOf(0f)
         var slide by mutableFloatStateOf(0f)
         var pattern by mutableStateOf(false)
@@ -597,7 +662,7 @@ class NavigationHeaderTest {
         val blue = Color(0xFF004488)
         rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
         rule.runOnUiThread { rule.activity.enableEdgeToEdge() }
-        rule.setContent {
+        val screen: @Composable () -> Unit = {
             GlasmioTheme {
                 density = LocalDensity.current.density
                 val headerTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -641,6 +706,7 @@ class NavigationHeaderTest {
                 }
             }
         }
+        rule.setContent { CompositionLocalProvider(LocalGlasmioTopBarEffect provides effect, content = screen) }
         rule.waitForIdle()
         val root = rule.onRoot()
         val origin = root.fetchSemanticsNode().boundsInRoot.topLeft
@@ -704,6 +770,13 @@ class NavigationHeaderTest {
             stats(blurredPattern, 24f * density, 104f * density, tailY).first, 0.02f)
 
         val button = rule.onNodeWithContentDescription("Shared action").fetchSemanticsNode().boundsInRoot
+        rule.runOnIdle { effect = GlasmioTopBarEffect.UIKit }
+        val film = root.captureToImage().toPixelMap()
+        assertTrue("The film blurs the toolbar", stats(film, 24f * density, 104f * density, upperY).first < .8f)
+        assertEquals("The film ends at the header", clearContrast,
+            stats(film, 24f * density, 104f * density, belowHeaderY).first, .02f)
+        assertEquals(button, rule.onNodeWithContentDescription("Shared action").fetchSemanticsNode().boundsInRoot)
+        rule.runOnIdle { effect = GlasmioTopBarEffect.ProgressiveBlur }
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread {
             slide = widthPx / 2f
@@ -1058,5 +1131,114 @@ class NavigationHeaderTest {
         assertEquals("Initial=$initial, final=$end, group=${rule.onNodeWithTag("GlasmioHeaderGroup:primary").fetchSemanticsNode().boundsInRoot}", initial.center.x, end.center.x, .5f)
         assertEquals(initial.center.y, end.center.y, .5f)
         rule.onAllNodes(hasClickAction() and hasContentDescription("Action 0")).assertCountEquals(1)
+    }
+
+    @Test fun separatedTrailingGroupsFuseIntoSingleCircleAndSplitBackOnPop() {
+        var isDetail by mutableStateOf(false)
+        rule.activityRule.scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        rule.setContent {
+            GlasmioTheme(isDark = true, appearance = GlassAppearance(reduceTransparency = false)) {
+                GlasmioNavigationScaffold(motion, header = { entry ->
+                    val detail = entry == "B"
+                    GlasmioHeaderSpec(
+                        title = if (detail) "备忘录" else "文件夹",
+                        leading = if (detail) listOf(
+                            GlasmioHeaderGroup("back", listOf(
+                                GlasmioHeaderAction("nav.back", "chevron.left", "Back", { isDetail = false }) {
+                                    SfIcon("chevron.left", null)
+                                },
+                            )),
+                        ) else emptyList(),
+                        trailing = if (detail) listOf(
+                            GlasmioHeaderGroup("more", listOf(
+                                GlasmioHeaderAction("more", "ellipsis", "More", {}) {
+                                    SfIcon("ellipsis", null)
+                                },
+                            )),
+                        ) else listOf(
+                            GlasmioHeaderGroup("new-folder", listOf(
+                                GlasmioHeaderAction("folder.plus", "folder.badge.plus", "New Folder", {}) {
+                                    SfIcon("folder.badge.plus", null)
+                                },
+                            )),
+                            GlasmioHeaderGroup("edit", listOf(
+                                GlasmioHeaderAction("edit", "edit.label", "Edit", {}) {
+                                    Text("编辑")
+                                },
+                            )),
+                        ),
+                    )
+                }) {
+                    Box(Modifier.fillMaxSize().background(Color.Black))
+                }
+            }
+        }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        try {
+            val density = rule.density
+            val root = rule.onRoot()
+            val rootBounds = root.fetchSemanticsNode().boundsInRoot
+            val folderBounds = rule.onNodeWithContentDescription("New Folder").fetchSemanticsNode().boundsInRoot
+            val editBounds = rule.onNodeWithContentDescription("Edit").fetchSemanticsNode().boundsInRoot
+            val restGap = editBounds.left - folderBounds.right
+            assertEquals("Separated pills must use the native 12dp gap", with(density) { 12.dp.toPx() }, restGap, 2f)
+
+            val gapX = ((folderBounds.right + editBounds.left) / 2f - rootBounds.left).toInt()
+            val gapY = (editBounds.center.y - rootBounds.top).toInt()
+            val restGapPixel = root.captureToImage().toPixelMap()[gapX, gapY]
+            assertTrue("At rest the 12dp gap must remain separated (dark background): $restGapPixel",
+                restGapPixel.red < .05f && restGapPixel.green < .05f && restGapPixel.blue < .05f)
+
+            // Push Folders -> Notes
+            rule.runOnUiThread {
+                isDetail = true
+                motion.state.value = GlasmioNavigationFrame(1, "A", "B", operation = GlasmioNavigationOperation.Push, phase = GlasmioNavigationPhase.Settling)
+            }
+            var sawDepartBridge = false
+            var sawDepartWait = false
+            repeat(24) { step ->
+                rule.mainClock.advanceTimeByFrame()
+                val t = (step + 1) * 16
+                val map = root.captureToImage().toPixelMap()
+                if (t in 48..80) {
+                    val p = map[gapX, gapY]
+                    if (p.red < .05f && p.green < .05f && p.blue < .05f) sawDepartWait = true
+                }
+                if (t in 200..360) {
+                    // Sample halfway between departing droplet and trailing anchor edge
+                    val sampleX = ((folderBounds.right + editBounds.left) / 2f + with(density) { 8.dp.toPx() } - rootBounds.left).toInt()
+                    val bridgePixel = map[sampleX, gapY]
+                    val maxC = maxOf(bridgePixel.red, bridgePixel.green, bridgePixel.blue)
+                    if (maxC > .06f) sawDepartBridge = true
+                }
+            }
+            assertTrue("Departing droplet should wait briefly before shrinking into the anchor", sawDepartWait)
+            assertTrue("Departing droplet must bridge through the SDF union before disappearing", sawDepartBridge)
+
+            rule.mainClock.advanceTimeBy(1200)
+            val moreBounds = rule.onNodeWithContentDescription("More").fetchSemanticsNode().boundsInRoot
+            assertEquals("Trailing anchor edge must stay pinned", editBounds.right, moreBounds.right, 1f)
+            assertEquals("Single ellipsis button must be 44dp circle", with(density) { 44.dp.toPx() }, moreBounds.width, 1f)
+            rule.onAllNodesWithContentDescription("Back").assertCountEquals(1)
+            rule.onAllNodesWithContentDescription("New Folder").assertCountEquals(0)
+
+            // Pop Notes -> Folders
+            rule.runOnUiThread {
+                isDetail = false
+                motion.state.value = GlasmioNavigationFrame(2, "B", "A", operation = GlasmioNavigationOperation.Pop, phase = GlasmioNavigationPhase.Settling)
+            }
+            rule.mainClock.advanceTimeBy(1200)
+            val folderAfter = rule.onNodeWithContentDescription("New Folder").fetchSemanticsNode().boundsInRoot
+            val editAfter = rule.onNodeWithContentDescription("Edit").fetchSemanticsNode().boundsInRoot
+            assertEquals(folderBounds.center.x, folderAfter.center.x, 1f)
+            assertEquals(editBounds.right, editAfter.right, 1f)
+            val afterGapPixel = root.captureToImage().toPixelMap()[gapX, gapY]
+            assertTrue("After pop the pills must separate cleanly back to 12dp: $afterGapPixel",
+                afterGapPixel.red < .05f && afterGapPixel.green < .05f && afterGapPixel.blue < .05f)
+            rule.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+        } finally {
+            rule.mainClock.autoAdvance = true
+        }
     }
 }

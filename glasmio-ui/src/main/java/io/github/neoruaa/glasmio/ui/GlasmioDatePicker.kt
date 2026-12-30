@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -143,28 +144,32 @@ fun GlasmioDatePicker(
     enabled: Boolean = true,
 ) {
     requireMinuteInterval(minuteInterval)
-    val formatted = remember(locale, minuteInterval) {
-        val formatter = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT)
-        val hours = (0..23).map { formatter.format(Measure(it, MeasureUnit.HOUR)) }
-        val minutes = (0 until 60 step minuteInterval).map { formatter.format(Measure(it, MeasureUnit.MINUTE)) }
-        hours to minutes
-    }
     val formats = remember(locale) { PickerDateFormats(locale, true) }
+    val hourFormatter = remember(locale) { MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.WIDE) }
+    val minuteFormatter = remember(locale) { MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.SHORT) }
+    val hours = remember(formats) { (0..23).map { formats.number(it) } }
+    val minutes = remember(formats, minuteInterval) { (0 until 60 step minuteInterval).map { formats.number(it) } }
     val totalMinutes = countDownDuration.toMinutes().coerceIn(0L, 23L * 60 + 59).toInt()
     val hour = totalMinutes / 60
     val minute = totalMinutes % 60 / minuteInterval
     GlasmioPickerView(
         components = listOf(
-            GlasmioPickerComponent(formatted.first, hour, formats.hourLabel),
-            GlasmioPickerComponent(formatted.second, minute, formats.minuteLabel),
+            GlasmioPickerComponent(hours, hour, formats.hourLabel, unitLabel = remember(hourFormatter, hour) {
+                hourFormatter.format(Measure(hour, MeasureUnit.HOUR)).replace(hours[hour], "").trim()
+            }),
+            GlasmioPickerComponent(minutes, minute, formats.minuteLabel, unitLabel = remember(minuteFormatter, minute, minuteInterval) {
+                minuteFormatter.format(Measure(minute * minuteInterval, MeasureUnit.MINUTE)).replace(minutes[minute], "").trim()
+            }),
         ),
         onSelectedRowChange = { component, row ->
             val hours = if (component == 0) row else hour
             val minutes = if (component == 1) row else minute
             onCountDownDurationChange(Duration.ofMinutes(hours * 60L + minutes * minuteInterval))
         },
-        modifier = modifier,
+        modifier = modifier.height(216.dp),
         enabled = enabled,
+        rowHeight = 32.dp,
+        visibleRowCount = 7,
     )
 }
 
@@ -207,25 +212,27 @@ private fun DatePickerWheels(
     val wheelBounds = remember(range) { range.displayRange(day) }
     val firstDay = minOf(day, wheelBounds.start)
     val lastDay = maxOf(day, wheelBounds.endInclusive)
-    val fields = if (mode == GlasmioDatePickerMode.Date || mode == GlasmioDatePickerMode.YearAndMonth) {
-        dateWheelFields(day, firstDay, lastDay, formats, showDay = mode == GlasmioDatePickerMode.Date)
-    } else {
-        val times = remember(day, range, minuteInterval) { range.timesOn(day, minuteInterval) }
-        val timeFields = timeWheelFields(date, times, formats)
-        if (mode == GlasmioDatePickerMode.DateAndTime) {
-            val labels = remember(firstDay, lastDay, formats) {
-                val firstEpochDay = firstDay.toEpochDay()
-                val count = (lastDay.toEpochDay() - firstEpochDay + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-                object : AbstractList<String>() {
-                    override val size = count
-                    override fun get(index: Int): String = firstDay.plusDays(index.toLong()).format(formats.wheelDate)
+    val fields = remember(date, mode, firstDay, lastDay, formats, range, minuteInterval) {
+        if (mode == GlasmioDatePickerMode.Date || mode == GlasmioDatePickerMode.YearAndMonth) {
+            dateWheelFields(day, firstDay, lastDay, formats, showDay = mode == GlasmioDatePickerMode.Date)
+        } else {
+            val times = range.timesOn(day, minuteInterval)
+            val timeFields = timeWheelFields(date, times, formats)
+            if (mode == GlasmioDatePickerMode.DateAndTime) {
+                val labels = run {
+                    val firstEpochDay = firstDay.toEpochDay()
+                    val count = (lastDay.toEpochDay() - firstEpochDay + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                    object : AbstractList<String>() {
+                        override val size = count
+                        override fun get(index: Int): String = firstDay.plusDays(index.toLong()).format(formats.wheelDate)
+                    }
                 }
-            }
-            val selectedDay = (day.toEpochDay() - firstDay.toEpochDay()).coerceAtMost((labels.size - 1).toLong()).toInt()
-            listOf(DateWheelField(GlasmioPickerComponent(labels, selectedDay, formats.dayLabel, 2.5f)) { row ->
-                date.with(firstDay.plusDays(row.toLong()))
-            }) + timeFields
-        } else timeFields
+                val selectedDay = (day.toEpochDay() - firstDay.toEpochDay()).coerceAtMost((labels.size - 1).toLong()).toInt()
+                listOf(DateWheelField(GlasmioPickerComponent(labels, selectedDay, formats.dayLabel, 2.5f)) { row ->
+                    date.with(firstDay.plusDays(row.toLong()))
+                }) + timeFields
+            } else timeFields
+        }
     }
     GlasmioPickerView(
         components = fields.map { it.component },

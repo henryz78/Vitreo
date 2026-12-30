@@ -151,6 +151,12 @@ import io.github.neoruaa.glasmio.glass.rememberGlassMorphRenderer
 import io.github.neoruaa.glasmio.glass.NavigationGlassMaterial
 import io.github.neoruaa.glasmio.glass.NativeControlLensStyle
 import io.github.neoruaa.glasmio.glass.nativeControlLens
+import io.github.neoruaa.glasmio.glass.nativeFusedControlGlass
+import io.github.neoruaa.glasmio.glass.render.highlight.GlassHighlightCache
+import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
+import io.github.neoruaa.glasmio.glass.render.highlight.HighlightStyle
+import io.github.neoruaa.glasmio.glass.render.highlight.createFusedArtworkHighlightShader
+import io.github.neoruaa.glasmio.glass.render.highlight.drawGlassHighlight
 import io.github.neoruaa.glasmio.glass.nativeControlLensProgram
 import io.github.neoruaa.glasmio.glass.nativeControlLensReferenceProducer
 import io.github.neoruaa.glasmio.glass.render.BackdropEffectScopeImpl
@@ -161,6 +167,11 @@ import io.github.neoruaa.glasmio.glass.NavigationDropShadowRenderer
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropHost
 import io.github.neoruaa.glasmio.glass.GlasmioBackdropProvider
 import io.github.neoruaa.glasmio.glass.rememberSettledBackdrop
+import io.github.neoruaa.glasmio.glass.rememberSharedGlassBackdrop
+import io.github.neoruaa.glasmio.glass.rememberDetachedSharedGlassBackdrop
+import io.github.neoruaa.glasmio.glass.rememberStationaryBackdrop
+import io.github.neoruaa.glasmio.glass.StationaryBackdrop
+import io.github.neoruaa.glasmio.glass.hasDeferredSharedCapture
 import io.github.neoruaa.glasmio.glass.LocalControlLensBackdrop
 import io.github.neoruaa.glasmio.glass.render.Backdrop
 import io.github.neoruaa.glasmio.glass.GlassSurface
@@ -204,6 +215,92 @@ import org.junit.runner.RunWith
 class NavigationRenderingTest {
     @get:Rule val compose = createComposeRule()
     private val library = GlasmioTabItem("library", "Library", SfSymbol.MusicNoteList)
+
+    @Test
+    fun unchangedGeometryStillRedrawsLiveCanvasBackdrop() {
+        val color = mutableStateOf(Color.Red)
+        compose.setContent {
+            val backdrop = rememberCanvasBackdrop { drawRect(color.value) }
+            Spacer(Modifier.size(64.dp).testTag("live-canvas")
+                .drawPlainBackdrop(backdrop, { RectangleShape }, effects = { blur(2.dp.toPx()) }))
+        }
+        fun center(): Color {
+            val pixels = compose.onNodeWithTag("live-canvas").captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 2]
+        }
+        assertTrue(center().red > .9f)
+        compose.runOnIdle { color.value = Color.Blue }
+        assertTrue(center().blue > .9f)
+        compose.runOnIdle { color.value = Color.Green }
+        assertTrue(center().green > .9f)
+    }
+
+    @Test
+    fun plainFusedGlassRespectsForegroundClipOptOut() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        compose.setContent {
+            val backdrop = rememberCanvasBackdrop(Color.Black)
+            Row(Modifier.background(Color.Black).testTag("plain-clip")) {
+                for (clip in listOf(true, false)) {
+                    Spacer(Modifier.size(64.dp).drawPlainBackdrop(
+                        backdrop = backdrop,
+                        shape = { ContinuousRoundedRectangle(32.dp) },
+                        effects = { nativeFusedControlGlass(isDark = false) },
+                        clipForeground = clip,
+                    ).background(Color.Red))
+                }
+            }
+        }
+        val pixels = compose.onNodeWithTag("plain-clip").captureToImage().toPixelMap()
+        assertTrue(pixels[2, 2].red < .25f)
+        assertTrue(pixels[pixels.width - 3, 2].red > .9f)
+    }
+
+    @Test
+    fun fusedArtworkCombinesStyleAndHighlightOpacity() {
+        if (android.os.Build.VERSION.SDK_INT < 36) return
+        val image = android.graphics.Bitmap.createBitmap(8, 8, android.graphics.Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.DKGRAY)
+        compose.setContent {
+            Canvas(Modifier.size(128.dp, 64.dp).testTag("artwork")) {
+                val side = size.height
+                val paint = android.graphics.Paint()
+                val canvas = drawContext.canvas.nativeCanvas
+                for (index in 0..1) {
+                    val highlight = if (index == 0) Highlight(style = HighlightStyle.Ambient(.25f))
+                        else Highlight(alpha = .25f)
+                    paint.shader = checkNotNull(createFusedArtworkHighlightShader(
+                        image, Size(side, side), 12.dp.toPx(), density, highlight,
+                    ))
+                    canvas.save()
+                    canvas.translate(index * side, 0f)
+                    canvas.drawRect(0f, 0f, side, side, paint)
+                    canvas.restore()
+                }
+            }
+        }
+        val pixels = compose.onNodeWithTag("artwork").captureToImage().toPixelMap()
+        val left = pixels.width / 4
+        val right = left + pixels.width / 2
+        assertTrue(pixels[left, 1].red > pixels[left, pixels.height / 2].red)
+        assertEquals(pixels[left, 1].red, pixels[right, 1].red, .01f)
+    }
+
+    @Test
+    fun sharedHighlightBuildsThePlainOutlineAfterAnUnclippedShader() {
+        if (android.os.Build.VERSION.SDK_INT < 36) return
+        val effect = mutableStateOf(Highlight.Default)
+        compose.setContent {
+            val cache = remember { GlassHighlightCache() }
+            Box(Modifier.size(64.dp).testTag("edge").background(Color.Black)
+                .drawGlassHighlight(ContinuousRoundedRectangle(14.dp), effect.value, cache))
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { effect.value = Highlight.Plain.copy(width = 4.dp) }
+        val pixels = compose.onNodeWithTag("edge").captureToImage().toPixelMap()
+        assertTrue(pixels[pixels.width / 2, 2].red > .2f)
+        assertTrue(pixels[pixels.width / 2, pixels.height / 2].red < .05f)
+    }
 
     @Test
     fun platformBlurReusesOnlyMatchingInputsUntilDetach() {
@@ -2005,6 +2102,60 @@ half4 main(half4 src, half4 dst) {
     }
 
     @Test
+    fun popoverReprojectsRetainedMipsAndResumesLiveSamplingAtRest() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val phase = mutableIntStateOf(0)
+        val recordings = Array(3) { ArrayList<Pair<Int, Int>>() }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                val context = androidx.compose.ui.platform.LocalGraphicsContext.current
+                val passes = remember(context) { io.github.neoruaa.glasmio.glass.NativeGlassAtlasPasses(context) }
+                DisposableEffect(passes) { onDispose { passes.release() } }
+                val pyramid = remember { io.github.neoruaa.glasmio.glass.NativeGlassMipPyramid(
+                    io.github.neoruaa.glasmio.glass.render.RuntimeShaderCacheImpl()) }
+                val source = rememberLayerBackdrop()
+                val shared = rememberDetachedSharedGlassBackdrop(rememberSharedGlassBackdrop(source, source)) { true }
+                val host = remember { mutableStateOf<LayoutCoordinates?>(null) }
+                val stationary = rememberStationaryBackdrop(shared) { host.value } as StationaryBackdrop
+                assertEquals(android.os.Build.VERSION.SDK_INT >= 34, stationary.hasDeferredSharedCapture())
+                Canvas(Modifier.requiredSize(130.dp, 98.dp).testTag("popover-mips")
+                    .onGloballyPositioned { host.value = it }) {
+                    val current = phase.intValue
+                    val frame = stationary.mipTransform(this, {
+                        scaleX = when (current) { 0 -> .5f; 1 -> 1.012f; else -> 1f }
+                        scaleY = scaleX
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, .5f)
+                    }, 0f)
+                    assertEquals(current != 2, frame != null)
+                    val atlas = pyramid.atlas(null, androidx.compose.ui.unit.IntSize(65, 49), 3f,
+                        allowHardwareLinearSampling = true)
+                    var calls = 0
+                    var records = 0
+                    val output = passes.recordPyramid(atlas, record = { layer, size, block ->
+                        records++
+                        layer.record(this, layoutDirection, size, block)
+                    }, sourceBlock = {
+                        calls++
+                        drawRect(if (current == 2) Color.Green else Color.Blue)
+                        drawRect(Color.Red, size = Size(20f, 49f))
+                    }, recordingScope = this, stationary = frame)
+                    drawLayer(output)
+                    recordings[current] += records to calls
+                }
+            }
+        }
+        for (current in recordings.indices) {
+            compose.runOnIdle { phase.intValue = current }
+            val pixels = compose.onNodeWithTag("popover-mips").captureToImage().toPixelMap()
+            val (records, calls) = recordings[current].first()
+            assertEquals(if (current == 1) 0 else 1, calls)
+            if (current == 1) assertEquals("Only repack the retained tiles", 1, records)
+            val expected = when (current) { 0 -> Color.Red; 1 -> Color.Blue; else -> Color.Green }
+            assertEquals(expected, pixels[30, 24])
+        }
+    }
+
+    @Test
     fun ownedMipSourceRetainsItsGraphAndKeepsChildRecordingsLive() {
         val phase = mutableStateOf(0)
         val showReference = mutableStateOf(false)
@@ -3600,9 +3751,10 @@ half4 main(half4 src, half4 dst) {
         }
         adaptive.assertIsSelected()
         assertEquals(.4f, adaptive.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, .0001f)
+        // The lens center travels two cells, starting half a cell inside the adaptive group.
         group.performTouchInput {
             down(Offset(width * 1.6f / 5f, 28.dp.toPx()))
-            moveTo(Offset(width * 2.29f / 5f, 28.dp.toPx()))
+            moveTo(Offset(width * (1.5f + 2f * .43f) / 5f, 28.dp.toPx()))
         }
         compose.runOnIdle {
             assertEquals(.43f, strengthRequests.last(), .0001f)
@@ -3616,7 +3768,7 @@ half4 main(half4 src, half4 dst) {
         assertEquals(.4f, adaptive.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current, .0001f)
         compose.runOnIdle { actual.value = .43f; direction.value = LayoutDirection.Rtl }
         group.performTouchInput {
-            swipe(Offset(width * 3.4f / 5f, 28.dp.toPx()), Offset(width * 2.2f / 5f, 28.dp.toPx()))
+            swipe(Offset(width * 3.4f / 5f, 28.dp.toPx()), Offset(width * (3.5f - 2f * .6f) / 5f, 28.dp.toPx()))
         }
         compose.runOnIdle {
             assertEquals(.6f, strengthRequests.last(), .0001f)
@@ -5578,6 +5730,75 @@ half4 main(half4 src, half4 dst) {
             compose.runOnIdle { selectedKey.value = "search"; progress.floatValue = 1f }
             assertFalse("The compact fallback is not selected when Search owns selection", hasAccent())
         }
+    }
+
+    @Test
+    fun customBottomBarIconsPreserveRefractedArtworkAndSiblingBadgeOverflow() {
+        org.junit.Assume.assumeTrue(io.github.neoruaa.glasmio.core.supportsLiquidGlassShaders())
+        val selected = mutableStateOf("favorites")
+        val compact = mutableFloatStateOf(0f)
+        val colors = defaultGlassColors(false).copy(accent = Color(0xFF007AFF), content = Color(0xFF1C1C1E))
+        val badge = GlasmioBarButtonItemBadge.badgeWithCount(
+            count = 99,
+            contentDescription = "99 updates",
+            backgroundColor = Color(0xFFFF3B30),
+        )
+        val artworkIcon: GlasmioNavigationIcon = { modifier, size, _ ->
+            Row(modifier.size(size)) {
+                Box(Modifier.size(size / 2, size).background(Color(0xFFFFCC00)))
+                Box(Modifier.size(size / 2, size).background(Color(0xFF34C759)))
+            }
+        }
+        compose.setContent {
+            GlasmioTheme(isDark = false, colors = colors) {
+                GlasmioBackdropHost(
+                    modifier = Modifier.size(320.dp, 120.dp),
+                    sampledContent = { Box(Modifier.fillMaxSize().background(Color.White)) },
+                    overlayContent = {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            GlasmioNavigationBar(
+                                items = listOf(
+                                    GlasmioTabItem("home", "Home", SfSymbol.House),
+                                    GlasmioTabItem("favorites", "Favorites", SfSymbol.Heart, badge = badge),
+                                    GlasmioTabItem("search", "Search", SfSymbol.Search),
+                                ),
+                                selectedKey = selected.value,
+                                onSelected = { selected.value = it },
+                                onExpand = { compact.floatValue = 0f },
+                                compactProgress = compact,
+                                compactSize = CompactBottomControlSize,
+                                iconOverrides = mapOf("home" to artworkIcon, "search" to artworkIcon),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+                                    .testTag("refracted-custom-navigation"),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        fun pixelMatches(predicate: (Color) -> Boolean): Int {
+            val pixels = compose.onNodeWithTag("refracted-custom-navigation").captureToImage().toPixelMap()
+            var hits = 0
+            for (y in 0 until pixels.height) {
+                for (x in 0 until pixels.width) {
+                    if (predicate(pixels[x, y])) hits++
+                }
+            }
+            return hits
+        }
+        assertTrue(
+            "The sibling SF-Symbol tab must keep its red badge unclipped and untinted",
+            pixelMatches { it.red > 0.75f && it.green < 0.45f && it.blue < 0.45f } > 20,
+        )
+        compose.runOnIdle { selected.value = "home" }
+        assertTrue(
+            "The full-color custom icon keeps its yellow half",
+            pixelMatches { it.red > 0.75f && it.green > 0.6f && it.blue < 0.25f } > 10,
+        )
+        assertTrue(
+            "The full-color custom icon keeps its green half",
+            pixelMatches { it.green > 0.6f && it.red < 0.4f && it.blue < 0.5f } > 10,
+        )
     }
 
     @Test

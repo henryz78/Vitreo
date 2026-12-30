@@ -200,6 +200,11 @@ class GlasmioMenuAnchorState constructor() {
     @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     val layoutBounds: Rect? get() = triggerBounds
 
+    /** Unpressed bounds of a shared plate, used only to place toolbar menus. */
+    @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    val sharedLayoutBounds: Rect?
+        get() = triggerBounds?.let { group?.menuSharedLayoutBounds(it) }
+
     @get:RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     var topBarSide: Alignment.Horizontal? = null
         private set
@@ -600,6 +605,7 @@ fun GlasmioToolbarActionHost(
     separationProgress: Float? = null,
     presentationBounds: (() -> Rect)? = null,
     presentationTransform: (() -> ToolbarActionTransform)? = null,
+    renderBackground: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val appearance = LocalGlassAppearance.current
@@ -652,7 +658,7 @@ fun GlasmioToolbarActionHost(
     val luminance = materialContext.probe
     val materialDark = materialContext.isDark
     val darkFraction = materialContext.darkFraction
-    val sampleMaster = materialContext.luminanceState != null && runs.isNotEmpty()
+    val sampleMaster = renderBackground && materialContext.luminanceState != null && runs.isNotEmpty()
     val probeModifier = remember(backdrop, luminance, sampleMaster, group) {
         if (sampleMaster) Modifier.sampleBackdropLuminance(
             backdrop = backdrop, luminanceState = luminance,
@@ -693,7 +699,7 @@ fun GlasmioToolbarActionHost(
         group.updateCoordinates(it)
         contactMember?.updateCoordinates(it)
     }.then(probeModifier)) {
-        runs.forEach { run -> key(if (presentationBounds != null && isMerged) group else run.first() to run.last()) {
+        if (renderBackground) runs.forEach { run -> key(if (presentationBounds != null && isMerged) group else run.first() to run.last()) {
             val surfaceLayer = rememberGraphicsLayer()
             DisposableEffect(group, run, surfaceLayer) {
                 onDispose { group.clearMenuSurface(run, surfaceLayer) }
@@ -984,6 +990,14 @@ class ToolbarActionGroup(
 
     fun menuPreviewBounds(source: Rect): Rect? =
         menuSourceMember(source)?.let { visualBoundsInWindow(listOf(it)) }
+
+    fun menuSharedLayoutBounds(source: Rect): Rect? {
+        val coordinates = coordinates?.takeIf { it.isAttached } ?: return null
+        val run = menuSourceRun(source)
+        if (run.size < 2) return null
+        val bounds = bounds(run)
+        return Rect(coordinates.localToWindow(bounds.topLeft), coordinates.localToWindow(bounds.bottomRight))
+    }
 
     fun menuSourceBounds(source: Rect): Rect? {
         val run = menuSourceRun(source)

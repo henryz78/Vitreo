@@ -3,7 +3,9 @@ package io.github.neoruaa.glasmio.ui
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.util.lerp
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** The appearance of a [GlasmioSlider], corresponding to UISlider.Style. */
 enum class GlasmioSliderStyle { Default, Thumbless }
@@ -49,6 +51,9 @@ private fun evenlySpacedTicks(count: Int): List<GlasmioSliderTrackConfiguration.
     }
 }
 
+private const val TickSnappingDistance = .05f
+private const val FillEdgeTransition = .02f
+
 internal class SliderScale(
     private val range: ClosedFloatingPointRange<Float>,
     configuration: GlasmioSliderTrackConfiguration?,
@@ -56,17 +61,26 @@ internal class SliderScale(
     val enabledRange = configuration?.enabledRange ?: 0f..1f
     val neutral = configuration?.neutralValue ?: 0f
     val ticks = configuration?.ticks.orEmpty().distinctBy { it.position }.sortedBy { it.position }
+
+    // Fade the thumb inset at the ends of the presentation range, after detent easing.
+    fun fillPosition(length: Float, inset: Float, progress: Float, ltr: Boolean): Float {
+        val edgeDistance = minOf(progress, 1f - progress)
+        val offset = inset * (edgeDistance / FillEdgeTransition).coerceIn(0f, 1f)
+        return offset + sliderBarPosition(length - 2f * offset, progress, ltr)
+    }
+
     private val enabledTicks = ticks.filter { it.position in enabledRange }
-    private val detents = if (configuration?.allowsTickValuesOnly == true) enabledTicks else emptyList()
-    val snapsToTicks = detents.isNotEmpty()
-    private val enabledValueRange = value(enabledRange.start)..value(enabledRange.endInclusive)
-    private val selectableValues = if (snapsToTicks) {
+    private val detents = if (configuration?.allowsTickValuesOnly == true && ticks.isNotEmpty()) {
         buildList {
-            add(enabledValueRange.start)
-            detents.forEach { add(value(it.position)) }
-            add(enabledValueRange.endInclusive)
+            add(enabledRange.start)
+            enabledTicks.forEach { add(it.position) }
+            add(enabledRange.endInclusive)
         }.distinct()
     } else emptyList()
+    val snapsToTicks = detents.isNotEmpty()
+    val hasDragDetents = snapsToTicks || enabledTicks.isNotEmpty()
+    private val enabledValueRange = value(enabledRange.start)..value(enabledRange.endInclusive)
+    private val selectableValues = detents.map(::value).distinct()
 
     // Android accessibility derives each adjustment from the progress range and step count.
     // Index irregular stops so that an increment always reaches the adjacent stop.
@@ -93,36 +107,120 @@ internal class SliderScale(
     fun select(progress: Float): Float {
         val bounded = progress.coerceIn(enabledRange)
         if (bounded == enabledRange.start || bounded == enabledRange.endInclusive) return bounded
-        return detents.minByOrNull { abs(it.position - bounded) }?.position ?: bounded
+        if (!snapsToTicks) return bounded
+        return detents[nearestIndex(detents.binarySearch(bounded), detents.size, bounded) { detents[it] }]
     }
 
-    fun drag(progress: Float, magnetRadius: Float): Float {
+    fun drag(progress: Float): Float {
         val bounded = select(progress)
-        if (snapsToTicks || enabledTicks.isEmpty()) return bounded
-        val before = enabledTicks.lastOrNull { it.position <= bounded }
-        val after = enabledTicks.firstOrNull { it.position >= bounded }
-        val start = before?.position ?: enabledRange.start
-        val end = after?.position ?: enabledRange.endInclusive
-        if (start == end) return start
-
-        // Reserve a small dwell around a tick while still traversing the entire gap.
-        val padding = magnetRadius.coerceAtMost((end - start) / 4f)
-        val inputStart = if (before == null) start else start + padding
-        val inputEnd = if (after == null) end else end - padding
-        return lerp(start, end, ((bounded - inputStart) / (inputEnd - inputStart)).coerceIn(0f, 1f))
+        if (snapsToTicks) return bounded
+        return magneticTick(progress)?.coerceIn(enabledRange) ?: bounded
     }
 
-    fun tickAt(progress: Float): GlasmioSliderTrackConfiguration.Tick? =
-        ticks.firstOrNull { abs(it.position - progress) < 0.000001f }
+    fun trackedProgress(target: Float, presentation: Float, length: Float, inset: Float): Float =
+        if (snapsToTicks) target else continuousProgress(presentation, length, inset)
 
-    fun adjust(progress: Float, increase: Boolean): Float = when {
-        !snapsToTicks -> select(progress + if (increase) .05f else -.05f)
-        increase -> detents.firstOrNull { it.position > progress + 0.000001f }?.position ?: enabledRange.endInclusive
-        else -> detents.lastOrNull { it.position < progress - 0.000001f }?.position ?: enabledRange.start
+    fun continuousProgress(presentation: Float, length: Float, inset: Float): Float {
+        val travel = length - 2f * inset
+        if (!usesFullTrackFillMapping(travel, inset)) return presentation.coerceIn(enabledRange)
+        val bounded = presentation.coerceIn(0f, 1f)
+        if (bounded >= FillEdgeTransition && bounded <= 1f - FillEdgeTransition) return bounded
+        val position = fillPosition(length, inset, bounded, ltr = true)
+        return ((position - inset) / travel).coerceIn(0f, 1f)
+    }
+
+    fun restingFillProgress(progress: Float, length: Float, inset: Float): Float {
+        val travel = length - 2f * inset
+        if (!usesFullTrackFillMapping(travel, inset) || progress <= 0f || progress >= 1f) return progress
+        val edgeProgress = minOf(progress, 1f - progress)
+        if (edgeProgress >= FillEdgeTransition) return progress
+
+        // Invert fillPosition near the edge so a stored value paints at the same coordinate.
+        val position = inset + travel * edgeProgress
+        val slope = inset / FillEdgeTransition
+        val linear = length + slope
+        val presentation = (2f * position) / (linear + sqrt(linear * linear - 8f * slope * position))
+        return if (progress < .5f) presentation else 1f - presentation
+    }
+
+    fun dragInputForPresentation(presentation: Float): Float {
+        if (snapsToTicks) return presentation
+        val tick = magneticTick(presentation) ?: return presentation
+        val fraction = (abs(presentation - tick) / TickSnappingDistance).pow(.2f)
+        val distance = TickSnappingDistance * fraction
+        return if (presentation < tick) tick - distance else tick + distance
+    }
+
+    private fun usesFullTrackFillMapping(travel: Float, inset: Float): Boolean =
+        hasDragDetents && !snapsToTicks && inset > 0f && travel > 0f &&
+            enabledRange.start == 0f && enabledRange.endInclusive == 1f
+
+    fun dragPresentation(progress: Float, selection: Float): Float {
+        if (!snapsToTicks) {
+            val tick = magneticTick(progress) ?: return progress
+            return elasticPresentation(progress, tick, TickSnappingDistance)
+        }
+        // The outer endpoint has no elastic interval on its outward side.
+        // Preserve the raw position there for the track's rubber-band stage.
+        if (progress !in enabledRange) return progress
+        val delta = progress.coerceIn(enabledRange) - selection
+        if (delta == 0f) return selection
+        val index = detents.binarySearch(selection)
+        val neighbor = detents.getOrNull(index + if (delta > 0f) 1 else -1) ?: return selection
+        val halfGap = abs(neighbor - selection) / 2f
+        return elasticPresentation(selection + delta, selection, halfGap)
+    }
+
+    private fun magneticTick(progress: Float): Float? {
+        if (enabledTicks.isEmpty()) return null
+        val match = enabledTicks.binarySearchBy(progress) { it.position }
+        val nearest = enabledTicks[nearestIndex(match, enabledTicks.size, progress) { enabledTicks[it].position }].position
+        return nearest.takeIf { abs(it - progress) < TickSnappingDistance }
+    }
+
+    private fun elasticPresentation(progress: Float, target: Float, radius: Float): Float {
+        val fraction = ((progress - target) / radius).coerceIn(-1f, 1f)
+        val square = fraction * fraction
+        return target + radius * fraction * square * square
+    }
+
+    private inline fun nearestIndex(match: Int, count: Int, position: Float, at: (Int) -> Float): Int {
+        if (match >= 0) return match
+        val right = -match - 1
+        if (right == 0) return 0
+        if (right == count) return count - 1
+        return if (position - at(right - 1) <= at(right) - position) right - 1 else right
+    }
+
+    fun tickAt(progress: Float): GlasmioSliderTrackConfiguration.Tick? {
+        if (ticks.isEmpty()) return null
+        var low = 0
+        var high = ticks.size
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (progress - ticks[middle].position >= 0.000001f) low = middle + 1 else high = middle
+        }
+        return ticks.getOrNull(low)?.takeIf { abs(it.position - progress) < 0.000001f }
+    }
+
+    fun adjust(progress: Float, increase: Boolean): Float {
+        if (!snapsToTicks) {
+            val increment = if (enabledTicks.isEmpty()) .05f else .01f
+            return select(progress + if (increase) increment else -increment)
+        }
+        val match = detents.binarySearch(progress + if (increase) .000001f else -.000001f)
+        val next = if (match >= 0) match + 1 else -match - 1
+        val previous = if (match >= 0) match - 1 else -match - 2
+        return detents[(if (increase) next else previous).coerceIn(detents.indices)]
     }
 
     fun accessibilityProgress(displayedValue: Float): Float = if (usesIndexedAccessibility) {
-        selectableValues.indices.minBy { abs(selectableValues[it] - displayedValue) }.toFloat()
+        val match = selectableValues.binarySearch(displayedValue)
+        if (match >= 0) match.toFloat() else {
+            val right = (-match - 1).coerceIn(1, selectableValues.lastIndex)
+            if (displayedValue - selectableValues[right - 1] <= selectableValues[right] - displayedValue)
+                (right - 1).toFloat() else right.toFloat()
+        }
     } else displayedValue
 
     fun valueForAccessibility(requested: Float, displayedValue: Float): Float {

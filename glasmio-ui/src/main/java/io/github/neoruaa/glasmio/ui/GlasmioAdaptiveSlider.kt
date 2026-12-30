@@ -65,6 +65,30 @@ fun GlasmioAdaptiveSlider(
     discrete = discrete,
 )
 
+internal fun adaptiveDragPosition(pointer: Float, grab: Float, left: Float, unit: Float): Float =
+    (pointer - grab - left - unit * .5f) / (unit * 2f).coerceAtLeast(1f)
+
+// The two detent intervals span two cell widths. The child boundary is
+// another half cell beyond the end detent, measured from the grabbed center.
+private const val AdaptiveHandoff = .25f
+
+internal data class AdaptiveDrag(val value: Float, val lens: Float, val neighbor: Int?)
+
+internal fun adaptiveDrag(
+    raw: Float, discrete: Boolean, adaptiveIndex: Int, visible: List<Int>,
+): AdaptiveDrag {
+    val value = adaptiveInteractionValue(raw.coerceIn(0f, 1f), discrete)
+    val neighbor = when {
+        raw < 0f -> visible.lastOrNull { it < adaptiveIndex }
+        raw > 1f -> visible.firstOrNull { it > adaptiveIndex }
+        else -> null
+    }
+    if (neighbor == null) return AdaptiveDrag(value, value, null)
+    val limit = if (raw < 0f) -AdaptiveHandoff else 1f + AdaptiveHandoff
+    val reached = if (raw < 0f) raw <= limit else raw >= limit
+    return AdaptiveDrag(value, if (reached) limit else raw, neighbor.takeIf { reached })
+}
+
 /**
  * A segmented control whose confirmed adaptive item expands into a three-cell slider.
  * Main-item and adaptive-value callbacks are independent. [hiddenItems] is a separate capability
@@ -133,7 +157,13 @@ private class AdaptiveSpring(initial: Float, private val defaultSpec: LiquidMenu
 }
 
 private data class AdaptiveCell(val left: Float, val width: Float) { val center get() = left + width / 2f }
-private data class AdaptiveGeometry(val width: Float, val unit: Float, val cells: List<AdaptiveCell>)
+private data class AdaptiveGeometry(val width: Float, val unit: Float, val cells: List<AdaptiveCell>) {
+    fun childCenter(index: Int, value: Float): Float {
+        val cell = cells[index]
+        // The child travel shrinks with its cell as the parent mode takes over.
+        return cell.center + (cell.width - unit).coerceAtLeast(0f) * (value - .5f)
+    }
+}
 
 private fun adaptiveGeometry(width: Float, weights: FloatArray): AdaptiveGeometry {
     val unit = width / weights.sum().coerceAtLeast(.001f)
@@ -209,11 +239,14 @@ private fun <T> AdaptiveSegmentedRenderer(
     val currentOnFinished by rememberUpdatedState(onAdaptiveValueChangeFinished)
     val currentItems by rememberUpdatedState(items)
     val currentHidden by rememberUpdatedState(hiddenItems)
+    val visibleIndices by rememberUpdatedState(remember(items, hiddenItems) {
+        items.indices.filter { items[it].first !in hiddenItems }
+    })
     val currentSelectedIndex by rememberUpdatedState(selectedIndex)
     var previousValue by remember { mutableStateOf(actualValue) }
     LaunchedEffect(actualValue) {
         childPreview = null
-        lastPreview = null
+        if (dragKind != 1) lastPreview = null
         if (dragKind != 1 && actualValue != null) {
             if (previousValue == null) child.snap(actualValue) else child.target(actualValue)
         }
@@ -236,17 +269,16 @@ private fun <T> AdaptiveSegmentedRenderer(
         if (dragKind != 1) (childPreview ?: actualValue)?.let { child.target(it) }
         restingFill.target(if (dragKind != 0) 0f else .8f)
     }
-    val source = rememberLayerBackdrop()
-    val lensSource = rememberControlLensSource(backdrop, active = LocalGlassAppearance.current.usesBackdrop)
-    val combined = rememberCombinedBackdrop(lensSource.backdrop, source)
     val lensOverlay = rememberSheetControlLensOverlay()
     val trackColor = colors.systemGray5
     BoxWithConstraints(modifier.swipeBackExcluded(enabled).fillMaxWidth().then(if (standalone) Modifier.semantics(mergeDescendants = true) { } else Modifier)) {
-        val weights = FloatArray(items.size) { index ->
-            val key = items[index].first
-            if (key in hiddenItems) 0f else if (key == adaptiveItem && expanded) 3f else 1f
+        val targetGeometry = remember(constraints.maxWidth, items, adaptiveItem, hiddenItems, expanded) {
+            val weights = FloatArray(items.size) { index ->
+                val key = items[index].first
+                if (key in hiddenItems) 0f else if (key == adaptiveItem && expanded) 3f else 1f
+            }
+            adaptiveGeometry(constraints.maxWidth.toFloat(), weights)
         }
-        val targetGeometry = adaptiveGeometry(constraints.maxWidth.toFloat(), weights)
         val unit = remember { AdaptiveSpring(targetGeometry.unit, AdaptiveExpansionSpring) }
         val bounds = remember { mutableMapOf<T, Pair<AdaptiveSpring, AdaptiveSpring>>() }
         items.forEachIndexed { index, (key, _) -> bounds.getOrPut(key) {
@@ -260,19 +292,21 @@ private fun <T> AdaptiveSegmentedRenderer(
                 bounds.getValue(key).second.target(targetGeometry.cells[index].width)
             }
         }
-        val tracks = ArrayList<AdaptiveSpring>(7 + items.size * 3).apply {
-            add(expansion)
-            add(ordinaryOpacity)
-            add(position)
-            add(child)
-            add(scale)
-            add(restingFill)
-            add(unit)
-            items.forEach { (key, _) ->
-                val (left, width) = bounds.getValue(key)
-                add(visibility.getValue(key))
-                add(left)
-                add(width)
+        val tracks = remember(items, unit) {
+            buildList {
+                add(expansion)
+                add(ordinaryOpacity)
+                add(position)
+                add(child)
+                add(scale)
+                add(restingFill)
+                add(unit)
+                items.forEach { (key, _) ->
+                    val (left, width) = bounds.getValue(key)
+                    add(visibility.getValue(key))
+                    add(left)
+                    add(width)
+                }
             }
         }
         val running = tracks.any { it.running }
@@ -291,19 +325,22 @@ private fun <T> AdaptiveSegmentedRenderer(
         val currentGeometry by rememberUpdatedState(geometry)
         val currentAdaptiveIndex by rememberUpdatedState(adaptiveIndex)
         val currentLtr by rememberUpdatedState(ltr)
-        fun childCenter(): Float = geometry.cells[adaptiveIndex].left + geometry.unit * (.5f + 2f * child.value)
         val center = geometry.ordinaryCenter(position.value, items, adaptiveIndex, hiddenItems)
         val thumbWidth = (geometry.unit - with(density) { 4.dp.toPx() }).coerceAtLeast(1f)
         val ordinaryLeft = center - thumbWidth / 2f
-        val childLeft = childCenter() - thumbWidth / 2f
+        val childLeft = geometry.childCenter(adaptiveIndex, child.value) - thumbWidth / 2f
         val physicalLeft = if (ltr) childLeft else geometry.width - childLeft - thumbWidth
         val ordinaryPhysicalLeft = if (ltr) ordinaryLeft else geometry.width - ordinaryLeft - thumbWidth
         val showChildThumb = expansion.value > .0001f && childVisible && adaptiveItem !in hiddenItems
+        val captureBackdrop = showChildThumb && LocalGlassAppearance.current.usesBackdrop
+        val lensSource = rememberControlLensSource(backdrop, active = captureBackdrop)
+        val source = if (captureBackdrop) rememberLayerBackdrop() else null
+        val combined = if (source != null) rememberCombinedBackdrop(lensSource.backdrop, source) else emptyBackdrop()
         val submitChild by rememberUpdatedState<(Float) -> Boolean> { requested ->
             if (!currentAdaptiveEnabled || !currentExpanded || !requested.isFinite()) false else {
                 val next = adaptiveInteractionValue(requested.coerceIn(0f, 1f), currentDiscrete)
                 childPreview = if (currentDefer) null else next
-                val previous = if (currentDiscrete) lastPreview ?: currentValue else lastPreview
+                val previous = lastPreview ?: currentValue
                 lastPreview = next
                 if (next != previous) currentOnAdaptive(next)
                 currentOnFinished?.invoke()
@@ -321,43 +358,38 @@ private fun <T> AdaptiveSegmentedRenderer(
                 Modifier.fillMaxWidth().height(56.dp).alpha(if (enabled) 1f else .45f)
                     .then(lensSource.modifier)
                     .then(lensOverlay?.anchorModifier ?: Modifier)
-                    .pointerInput(enabled, adaptiveEnabled, ltr, adaptiveItem, discrete) {
+                    .pointerInput(enabled, adaptiveEnabled, ltr, adaptiveItem, discrete, hiddenItems, items.size) {
                         if (!enabled) return@pointerInput
                         fun logical(x: Float) = if (currentLtr) x else size.width - x
                         fun indexAt(x: Float): Int {
-                            val visible = currentItems.indices.filter { currentItems[it].first !in currentHidden }
+                            val visible = visibleIndices
                             return visible.firstOrNull { index ->
                                 val cell = currentGeometry.cells[index]
                                 x >= cell.left && x < cell.left + cell.width
                             } ?: if (x <= currentGeometry.cells[visible.first()].left) visible.first() else visible.last()
                         }
-                        fun updateChild(x: Float, emit: Boolean = true) {
+                        var grabOffset = 0f
+                        fun dragChild(x: Float): Int? {
                             val g = currentGeometry
                             val cell = g.cells[currentAdaptiveIndex]
-                            draft = adaptiveInteractionValue((logical(x) - cell.left) / cell.width.coerceAtLeast(1f), currentDiscrete)
-                            if (dragKind == 1 && emit) {
-                                // The thumb follows the pointer during an active drag. The
-                                // release spring is applied after the gesture completes.
-                                child.snap(draft)
-                            } else {
-                                child.target(draft, if (currentDiscrete) AdaptiveSnapSpring else AdaptiveReleaseSpring)
-                            }
-                            val bounded = draft.coerceIn(0f, 1f)
-                            if (emit) {
-                                val previous = if (currentDiscrete) lastPreview ?: currentValue else lastPreview
-                                lastPreview = bounded
-                                if (bounded != previous) currentOnAdaptive(bounded)
-                            }
-                        }
-                        fun neighborAt(x: Float): Int? = when {
-                            standalone -> null
-                            x < with(density) { 20.dp.toPx() } -> currentItems.indices.lastOrNull { it < currentAdaptiveIndex && currentItems[it].first !in currentHidden }
-                            x > currentGeometry.width - with(density) { 20.dp.toPx() } -> currentItems.indices.firstOrNull { it > currentAdaptiveIndex && currentItems[it].first !in currentHidden }
-                            else -> null
+                            val raw = adaptiveDragPosition(logical(x), grabOffset, cell.left, g.unit)
+                            val drag = adaptiveDrag(raw, currentDiscrete, currentAdaptiveIndex, visibleIndices)
+                            draft = drag.value
+                            child.snap(drag.lens)
+                            if (drag.neighbor != null) return drag.neighbor
+                            val previous = if (currentDiscrete) lastPreview ?: currentValue else lastPreview
+                            lastPreview = draft
+                            if (draft != previous) currentOnAdaptive(draft)
+                            return null
                         }
                         awaitEachGesture {
                             val down = awaitFirstDown()
                             val initialIndex = indexAt(logical(down.position.x))
+                            val initialGeometry = currentGeometry
+                            val unitWidth = initialGeometry.unit
+                            val initialCenter = initialGeometry.childCenter(currentAdaptiveIndex, child.value)
+                            val offset = logical(down.position.x) - initialCenter
+                            grabOffset = if (currentValue != null && kotlin.math.abs(offset) <= unitWidth / 2f) offset else 0f
                             val childGesture = initialIndex == currentAdaptiveIndex && currentExpanded
                             val modeGesture = !standalone && !currentExpanded && initialIndex == currentSelectedIndex
                             if (childGesture && !currentAdaptiveEnabled) return@awaitEachGesture
@@ -369,7 +401,7 @@ private fun <T> AdaptiveSegmentedRenderer(
                             var modeTarget = initialIndex
                             fun updateMode(x: Float) {
                                 val center = modeStartCenter + logical(x) - logical(down.position.x)
-                                val visible = currentItems.indices.filter { currentItems[it].first !in currentHidden }
+                                val visible = visibleIndices
                                 val before = visible.lastOrNull { currentGeometry.cells[it].center <= center } ?: visible.first()
                                 val after = visible.firstOrNull { currentGeometry.cells[it].center >= center } ?: visible.last()
                                 val startCenter = currentGeometry.cells[before].center
@@ -386,7 +418,9 @@ private fun <T> AdaptiveSegmentedRenderer(
                                     down,
                                     onTap = { up ->
                                         if (childGesture) {
-                                            updateChild(up.position.x, emit = false)
+                                            val cell = currentGeometry.cells[currentAdaptiveIndex]
+                                            val fraction = (logical(up.position.x) - cell.left) / cell.width.coerceAtLeast(1f)
+                                            draft = adaptiveInteractionValue(fraction.coerceIn(0f, 1f), currentDiscrete)
                                             submitChild(draft)
                                         } else submitMode(indexAt(logical(up.position.x)))
                                         completed = true
@@ -400,13 +434,8 @@ private fun <T> AdaptiveSegmentedRenderer(
                                                 dragKind = 1
                                                 scale.target(1.3f)
                                             }
-                                            val target = neighborAt(logical(pointerPosition.x))
-                                            if (target == null) {
-                                                updateChild(pointerPosition.x)
-                                            } else {
-                                                routedMode = target
-                                                submitMode(target)
-                                            }
+                                            routedMode = dragChild(pointerPosition.x)
+                                            routedMode?.let { submitMode(it) }
                                         }
                                     },
                                     onDragEnd = { _, pointerPosition ->
@@ -414,8 +443,9 @@ private fun <T> AdaptiveSegmentedRenderer(
                                             updateMode(pointerPosition.x)
                                             submitMode(modeTarget)
                                         } else if (routedMode == null && currentExpanded && currentAdaptiveEnabled) {
-                                            updateChild(pointerPosition.x)
-                                            submitChild(draft.coerceIn(0f, 1f))
+                                            val target = dragChild(pointerPosition.x)
+                                            routedMode = target
+                                            if (target == null) submitChild(draft) else submitMode(target)
                                         }
                                         completed = true
                                     },
@@ -433,7 +463,7 @@ private fun <T> AdaptiveSegmentedRenderer(
                                 if (!completed && childGesture && routedMode == null && lastPreview != null && currentAdaptiveEnabled) currentValue?.let {
                                     if (it != lastPreview && (!currentDiscrete || it in listOf(0f, .5f, 1f))) currentOnAdaptive(it)
                                 }
-                                if (currentDefer || !completed || !currentAdaptiveEnabled) {
+                                if (routedMode != null || currentDefer || !completed || !currentAdaptiveEnabled) {
                                     currentValue?.let { child.target(it, AdaptiveReleaseSpring) }
                                     if (!modeDrag && currentSelectedIndex >= 0 && currentSelectedIndex != currentAdaptiveIndex)
                                         position.target(currentSelectedIndex.toFloat())
@@ -442,13 +472,17 @@ private fun <T> AdaptiveSegmentedRenderer(
                         }
                     },
             ) {
-                Box(Modifier.fillMaxSize().background(trackColor, ConvexCapsule))
-                Box(
-                    Modifier.fillMaxSize().clearAndSetSemantics { }.alpha(0f).layerBackdrop(source)
-                        .clip(ConvexCapsule).background(trackColor),
-                ) {
-                    AdaptiveContents(items, selectedIndex, adaptiveIndex, geometry, expansion.value,
-                        itemContent, thumbContent, Modifier.fillMaxSize())
+                val trackBackground = Modifier.fillMaxSize()
+                    .background(trackColor, ConvexCapsule)
+                Box(trackBackground)
+                if (source != null) {
+                    Box(
+                        Modifier.fillMaxSize().clearAndSetSemantics { }.alpha(0f).layerBackdrop(source),
+                    ) {
+                        Box(trackBackground)
+                        AdaptiveContents(items, selectedIndex, adaptiveIndex, geometry, expansion.value,
+                            itemContent, thumbContent, Modifier.fillMaxSize().clip(ConvexCapsule))
+                    }
                 }
                 // Ordinary cells share a matched background pill. The adaptive glass thumb is separate.
                 if (lastOrdinaryIndex >= 0 && items.getOrNull(lastOrdinaryIndex)?.first !in hiddenItems && ordinaryOpacity.value > .0001f) {
@@ -475,7 +509,10 @@ private fun <T> AdaptiveSegmentedRenderer(
                     val thumbModifier = Modifier.align(AbsoluteAlignment.TopLeft)
                         .absoluteOffset { androidx.compose.ui.unit.IntOffset(physicalLeft.roundToInt(), with(density) { 2.dp.roundToPx() }) }
                         .width(with(density) { thumbWidth.toDp() }).height(52.dp)
-                        .graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+                        .graphicsLayer {
+                            scaleX = scale.value
+                            scaleY = scale.value
+                        }
                         .clearAndSetSemantics { }
                     GlassSurface(
                         modifier = thumbModifier.alpha(

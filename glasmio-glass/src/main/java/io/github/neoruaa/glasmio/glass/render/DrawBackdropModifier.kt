@@ -15,6 +15,10 @@ import io.github.neoruaa.glasmio.glass.NativeGlassAtlasBackingCopy
 import io.github.neoruaa.glasmio.glass.NativeGlassAtlasPasses
 import io.github.neoruaa.glasmio.glass.RetainedBackingSize
 import io.github.neoruaa.glasmio.glass.SharedStaticMipPyramid
+import io.github.neoruaa.glasmio.glass.NavigationGlassOutlineShape
+import io.github.neoruaa.glasmio.glass.OutlineCaptureScale
+import io.github.neoruaa.glasmio.glass.StationaryBackdrop
+import io.github.neoruaa.glasmio.glass.StationaryMipTransform
 import io.github.neoruaa.glasmio.glass.hasDeferredSharedCapture
 import io.github.neoruaa.glasmio.glass.observeDetachedSharedBackdrop
 import androidx.compose.runtime.getValue
@@ -69,6 +73,7 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.hasBuiltInCoordinateInde
 import io.github.neoruaa.glasmio.glass.render.backdrops.hasBuiltInLayerBlockIndependentSource
 import io.github.neoruaa.glasmio.glass.render.backdrops.recordingSignature
 import io.github.neoruaa.glasmio.glass.render.backdrops.preservesContent
+import io.github.neoruaa.glasmio.glass.render.backdrops.staticRecordingSignature
 import io.github.neoruaa.glasmio.glass.render.highlight.Highlight
 import io.github.neoruaa.glasmio.glass.render.highlight.HighlightElement
 import io.github.neoruaa.glasmio.glass.render.internal.ShapeProvider
@@ -199,7 +204,26 @@ fun Modifier.drawPlainBackdrop(
     onDrawBehind: (DrawScope.() -> Unit)? = null,
     onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
     onDrawSurface: (DrawScope.() -> Unit)? = null,
-    onDrawFront: (DrawScope.() -> Unit)? = null
+    onDrawFront: (DrawScope.() -> Unit)? = null,
+): Modifier = drawPlainBackdrop(
+    backdrop, shape, effects, layerBlock, exportedBackdrop, luminanceState,
+    samplingScale, onDrawBehind, onDrawBackdrop, onDrawSurface, clipForeground = true, onDrawFront = onDrawFront,
+)
+
+/** Set [clipForeground] to false only when foreground content stays inside the native material. */
+fun Modifier.drawPlainBackdrop(
+    backdrop: Backdrop,
+    shape: () -> Shape,
+    effects: BackdropEffectScope.() -> Unit,
+    layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
+    exportedBackdrop: LayerBackdrop? = null,
+    luminanceState: BackdropLuminance? = null,
+    samplingScale: (Size, Density) -> Float = FullResolutionSampling,
+    onDrawBehind: (DrawScope.() -> Unit)? = null,
+    onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
+    onDrawSurface: (DrawScope.() -> Unit)? = null,
+    clipForeground: Boolean,
+    onDrawFront: (DrawScope.() -> Unit)? = null,
 ): Modifier {
     val shapeProvider = ShapeProvider(shape)
     return this
@@ -222,7 +246,8 @@ fun Modifier.drawPlainBackdrop(
                 onDrawBehind = onDrawBehind,
                 onDrawBackdrop = onDrawBackdrop,
                 onDrawSurface = onDrawSurface,
-                onDrawFront = onDrawFront
+                onDrawFront = onDrawFront,
+                clipForeground = clipForeground,
             )
         )
 }
@@ -242,7 +267,29 @@ fun Modifier.drawBackdrop(
     onDrawBehind: (DrawScope.() -> Unit)? = null,
     onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
     onDrawSurface: (DrawScope.() -> Unit)? = null,
-    onDrawFront: (DrawScope.() -> Unit)? = null
+    onDrawFront: (DrawScope.() -> Unit)? = null,
+): Modifier = drawBackdrop(
+    backdrop, shape, effects, highlight, shadow, innerShadow, layerBlock, exportedBackdrop, luminanceState,
+    samplingScale, onDrawBehind, onDrawBackdrop, onDrawSurface, clipForeground = true, onDrawFront = onDrawFront,
+)
+
+/** Set [clipForeground] to false only when foreground content stays inside the native material. */
+fun Modifier.drawBackdrop(
+    backdrop: Backdrop,
+    shape: () -> Shape,
+    effects: BackdropEffectScope.() -> Unit,
+    highlight: (() -> Highlight?)? = DefaultHighlight,
+    shadow: (() -> Shadow?)? = DefaultShadow,
+    innerShadow: (() -> InnerShadow?)? = null,
+    layerBlock: (GraphicsLayerScope.() -> Unit)? = null,
+    exportedBackdrop: LayerBackdrop? = null,
+    luminanceState: BackdropLuminance? = null,
+    samplingScale: (Size, Density) -> Float = FullResolutionSampling,
+    onDrawBehind: (DrawScope.() -> Unit)? = null,
+    onDrawBackdrop: DrawScope.(drawBackdrop: DrawScope.() -> Unit) -> Unit = DefaultOnDrawBackdrop,
+    onDrawSurface: (DrawScope.() -> Unit)? = null,
+    clipForeground: Boolean,
+    onDrawFront: (DrawScope.() -> Unit)? = null,
 ): Modifier {
     val shapeProvider = ShapeProvider(shape)
     return this
@@ -295,7 +342,8 @@ fun Modifier.drawBackdrop(
                 onDrawBehind = onDrawBehind,
                 onDrawBackdrop = onDrawBackdrop,
                 onDrawSurface = onDrawSurface,
-                onDrawFront = onDrawFront
+                onDrawFront = onDrawFront,
+                clipForeground = clipForeground,
             )
         )
 }
@@ -314,6 +362,7 @@ private class DrawBackdropElement(
     val onDrawFront: (DrawScope.() -> Unit)?,
     val luminanceOnly: Boolean = false,
     val sampleBounds: (() -> Rect)? = null,
+    val clipForeground: Boolean = true,
 ) : ModifierNodeElement<DrawBackdropNode>() {
 
     override fun create(): DrawBackdropNode {
@@ -331,6 +380,7 @@ private class DrawBackdropElement(
             onDrawFront = onDrawFront,
             luminanceOnly = luminanceOnly,
             sampleBounds = sampleBounds,
+            clipForeground = clipForeground,
         )
     }
 
@@ -351,6 +401,7 @@ private class DrawBackdropElement(
         node.onDrawFront = onDrawFront
         node.luminanceOnly = luminanceOnly
         node.sampleBounds = sampleBounds
+        node.clipForeground = clipForeground
         node.invalidateDrawCache()
     }
 
@@ -388,6 +439,7 @@ private class DrawBackdropElement(
         if (onDrawFront != other.onDrawFront) return false
         if (luminanceOnly != other.luminanceOnly) return false
         if (sampleBounds != other.sampleBounds) return false
+        if (clipForeground != other.clipForeground) return false
 
         return true
     }
@@ -406,6 +458,7 @@ private class DrawBackdropElement(
         result = 31 * result + (onDrawFront?.hashCode() ?: 0)
         result = 31 * result + luminanceOnly.hashCode()
         result = 31 * result + (sampleBounds?.hashCode() ?: 0)
+        result = 31 * result + clipForeground.hashCode()
         return result
     }
 }
@@ -424,6 +477,7 @@ private class DrawBackdropNode(
     var onDrawFront: (DrawScope.() -> Unit)?,
     luminanceOnly: Boolean,
     var sampleBounds: (() -> Rect)?,
+    var clipForeground: Boolean,
 ) : LayoutModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode, ObserverModifierNode, Modifier.Node() {
 
     // The retained layer block must refresh its outline even when only the shape changes.
@@ -449,6 +503,7 @@ private class DrawBackdropNode(
 
     private var graphicsLayer: GraphicsLayer? = null
     private var atlasPasses: NativeGlassAtlasPasses? = null
+    private var stationaryFrame: StationaryMipTransform? = null
     private var atlasProducerLayer: GraphicsLayer? = null
     private var atlasBackingLayer: GraphicsLayer? = null
     private val consumerBacking = RetainedBackingSize()
@@ -462,6 +517,9 @@ private class DrawBackdropNode(
     private var luminanceProbeRevision = 0L
     private var lastLuminanceStartNanos = 0L
     private var sourceObservation: (() -> Unit)? = null
+    private var dynamicRangeObservation: (() -> Unit)? = null
+    private val layerHeadroomTracker = NativeGlassLayerHeadroomTracker()
+    private var pendingLayerRecreate = false
     private var luminanceSourceDirty = false
     private var luminanceLogicalSize = Size.Zero
     private var luminanceLogicalDensity: Density = Density(1f)
@@ -480,6 +538,7 @@ private class DrawBackdropNode(
     private val onBackdropSourceChanged: () -> Unit = {
         if (isAttached && !keepsStaticSourceRecording()) {
             recordedSourceSignature = null
+            recordedStaticKey = null
             invalidateDraw()
             luminanceState?.let { state ->
                 luminanceRevision++
@@ -509,6 +568,51 @@ private class DrawBackdropNode(
     // What the current source recordings contain relative to this consumer; see recordingSignature.
     private var recordedSourceSignature: Any? = null
     private var recordedStaticSourceRevision: Long? = null
+    private var recordedStaticKey: StaticRenderKey? = null
+
+    private data class StaticRenderKey(
+        val backdrop: Backdrop,
+        val sourceSignature: Any,
+        val effectRevision: Int,
+        val baseSize: IntSize,
+        val consumerSize: IntSize,
+        val paddingBits: Int,
+        val scaleBits: Int,
+        val densityBits: Int,
+        val fontScaleBits: Int,
+        val layoutDirection: LayoutDirection,
+        val hardware: Boolean,
+        val colorManaged: Boolean,
+        val headroomBits: Int,
+    )
+
+    private fun currentStaticRenderKey(baseSize: IntSize, consumerSize: IntSize): StaticRenderKey? {
+        if (luminanceOnly || sampleBounds != null || onDrawBackdrop !== DefaultOnDrawBackdrop ||
+            exportedBackdrop != null || stationaryFrame != null || layerBlock != null ||
+            effectScope.auxiliaryBackdrop != null
+        ) return null
+        if (luminanceState != null && (luminanceSourceDirty || luminanceProbeRevision != luminanceRevision || luminanceProbeLayer == null)) {
+            return null
+        }
+        val consumer = layoutCoordinates?.takeIf { it.isAttached } ?: return null
+        val region = recordingRegion() ?: return null
+        val sourceSig = backdrop.staticRecordingSignature(consumer, region) ?: return null
+        return StaticRenderKey(
+            backdrop = backdrop,
+            sourceSignature = sourceSig,
+            effectRevision = appliedEffectRevision,
+            baseSize = baseSize,
+            consumerSize = consumerSize,
+            paddingBits = padding.toRawBits(),
+            scaleBits = effectScope.samplingScale.toRawBits(),
+            densityBits = effectScope.sourceDensity.density.toRawBits(),
+            fontScaleBits = effectScope.sourceDensity.fontScale.toRawBits(),
+            layoutDirection = effectScope.layoutDirection,
+            hardware = effectScope.nativeGlassHardwareRendering,
+            colorManaged = effectScope.colorManagedNativeGlass,
+            headroomBits = effectScope.nativeGlassHeadroom.toRawBits(),
+        )
+    }
 
     private fun keepsStaticSourceRecording(): Boolean {
         val source = backdrop as? LayerBackdrop ?: return false
@@ -536,6 +640,13 @@ private class DrawBackdropNode(
     private fun sourceSignature(coordinates: LayoutCoordinates?): Any? {
         if (luminanceOnly || sampleBounds != null || onDrawBackdrop !== DefaultOnDrawBackdrop) return null
         val consumer = coordinates?.takeIf { it.isAttached } ?: return null
+        val region = recordingRegion() ?: return null
+        val primary = backdrop.recordingSignature(consumer, region) ?: return null
+        val auxiliary = effectScope.auxiliaryBackdrop?.let { it.recordingSignature(consumer, region) ?: return null }
+        return listOf(primary, auxiliary, region)
+    }
+
+    private fun recordingRegion(): Rect? {
         // Only a filtered layer bounds its source to the recorded size; unfiltered layers can overflow.
         if (graphicsLayer?.renderEffect == null) return null
         val scale = effectScope.samplingScale
@@ -548,11 +659,8 @@ private class DrawBackdropNode(
         val output = if (effectScope.effectTextureSize == null) effectScope.materialOutputSize else null
         val width = maxOf(size.width + texturePadding * 2f, (output?.width ?: 0).toFloat())
         val height = maxOf(size.height + texturePadding * 2f, (output?.height ?: 0).toFloat())
-        val region = Rect(-texturePadding / scale - 1f, -texturePadding / scale - 1f,
+        return Rect(-texturePadding / scale - 1f, -texturePadding / scale - 1f,
             (ceil(width) - texturePadding) / scale + 1f, (ceil(height) - texturePadding) / scale + 1f)
-        val primary = backdrop.recordingSignature(consumer, region) ?: return null
-        val auxiliary = effectScope.auxiliaryBackdrop?.let { it.recordingSignature(consumer, region) ?: return null }
-        return listOf(primary, auxiliary, region)
     }
 
     private fun DrawScope.recordSource(applyDrawCallback: Boolean, source: GraphicsLayer? = null) {
@@ -624,7 +732,11 @@ private class DrawBackdropNode(
     private fun DrawScope.drawSource(source: GraphicsLayer?) {
         if (source == null) {
             with(backdrop) {
-                drawBackdrop(density = effectScope.sourceDensity, coordinates = coordinatesForSource(backdrop), layerBlock = layerBlock)
+                drawBackdrop(
+                    density = effectScope.sourceDensity,
+                    coordinates = coordinatesForSource(backdrop),
+                    layerBlock = if (stationaryFrame == null) layerBlock else null,
+                )
             }
         } else {
             val canvas = drawContext.canvas
@@ -695,7 +807,20 @@ private class DrawBackdropNode(
             last(region.right, size.width), last(region.bottom, size.height))
     }
 
-    private val drawBackdropLayer: DrawScope.() -> Unit = {
+    private fun stationaryMipTransform(): StationaryMipTransform? {
+        val stationary = backdrop as? StationaryBackdrop ?: return null
+        val transform = layerBlock ?: return null
+        val atlas = effectScope.materializedMipAtlas ?: return null
+        if (!effectScope.nativeGlassHardwareRendering || !effectScope.nativeMaterialCompleted ||
+            effectScope.samplingScale != OutlineCaptureScale || shapeProvider.innerShape !is NavigationGlassOutlineShape ||
+            atlas.hasControlPlanes || atlas.sparseLevels != null || atlas.consumerRegions != null ||
+            atlas.composeTextureSource != null || effectScope.materializedInputEffects.isNotEmpty() ||
+            effectScope.auxiliaryBackdrop != null || onDrawBackdrop !== DefaultOnDrawBackdrop
+        ) return null
+        return stationary.mipTransform(effectScope.sourceDensity, transform, padding)
+    }
+
+    private val drawBackdropLayer: DrawScope.() -> Unit = block@{
         val layer = graphicsLayer
         if (layer != null) {
             val baseSize = IntSize(
@@ -706,6 +831,14 @@ private class DrawBackdropNode(
             val outputSize = effectScope.materialOutputSize
             val consumerSize = if (outputSize == null) recordingSize else IntSize(
                 maxOf(recordingSize.width, outputSize.width), maxOf(recordingSize.height, outputSize.height))
+            val staticKey = currentStaticRenderKey(baseSize, consumerSize)
+            if (staticKey != null && staticKey == recordedStaticKey &&
+                recordedConsumerSize == consumerSize && layer.size != IntSize.Zero && !layer.isReleased
+            ) {
+                layer.topLeft = IntOffset.Zero
+                drawRecordedBackdrop()
+                return@block
+            }
             recordedConsumerSize = consumerSize
             val producerEffects = effectScope.materializedInputEffects
             val mipAtlas = effectScope.materializedMipAtlas
@@ -778,6 +911,7 @@ private class DrawBackdropNode(
                         sharedPyramid = sharedPyramid,
                         sharedTranslation = sharedTranslation,
                         sharedPadding = padding,
+                        stationary = stationaryFrame,
                     )
                     null
                 } else if (mipAtlas != null && sharedPyramid != null && android.os.Build.VERSION.SDK_INT >= 33) {
@@ -793,6 +927,7 @@ private class DrawBackdropNode(
                     )
                 } else if (mipAtlas != null) passes.recordPyramid(
                     mipAtlas,
+                    stationary = stationaryFrame,
                     recordingScope = this,
                     privateCapture = privateCapture,
                     inputEffects = producerEffects,
@@ -842,17 +977,28 @@ private class DrawBackdropNode(
                     recordLayer(this@DrawBackdropNode, backing, recordingSize, recordAtlasBackingBlock)
                     recordLayer(this@DrawBackdropNode, layer, finalInputSize, recordAtlasConsumerBlock)
                 } else recordLayer(this@DrawBackdropNode, layer, finalInputSize, recordAtlasBackingBlock)
-            } else if (source != null) {
-                recordLayer(this@DrawBackdropNode, layer, consumerSize, recordBackdropFromLuminanceBlock)
             } else {
-                recordLayer(this@DrawBackdropNode, layer, consumerSize, recordBackdropBlock)
+                val directSize = if (effectScope.nativeGlassHardwareRendering && effectScope.nativeMaterialCompleted &&
+                    android.os.Build.VERSION.SDK_INT >= 36
+                ) {
+                    consumerBacking.resolve(consumerSize, alignTo64 = true, inset = effectScope.outputInset)
+                } else consumerSize
+                if (source != null) {
+                    recordLayer(this@DrawBackdropNode, layer, directSize, recordBackdropFromLuminanceBlock)
+                } else {
+                    recordLayer(this@DrawBackdropNode, layer, directSize, recordBackdropBlock)
+                }
             }
 
             layer.topLeft = IntOffset.Zero
             drawRecordedBackdrop()
             recordedSourceSignature = sourceSignature(layoutCoordinates)
             recordedStaticSourceRevision = (backdrop as? LayerBackdrop)?.takeIf { it.staticContent }?.recordingRevision
-        } else recordedSourceSignature = null
+            recordedStaticKey = staticKey
+        } else {
+            recordedSourceSignature = null
+            recordedStaticKey = null
+        }
     }
 
     override fun MeasureScope.measure(
@@ -876,18 +1022,24 @@ private class DrawBackdropNode(
                 luminanceLogicalDensity = Density(density, fontScale)
             }
             luminanceLayoutDirection = layoutDirection
-            updateLuminanceRegion()
         }
         if (luminanceOnly) {
+            updateLuminanceRegion()
             recordStandaloneLuminanceProbe()
             drawContent()
             return
         }
         val view = requireView()
         val managed = nativeGlassNeedsColorManagement(view)
+        val rawHeadroom = nativeGlassRawDisplayHeadroom(view)
+        if (pendingLayerRecreate || layerHeadroomTracker.needsLayerRecreation(managed, rawHeadroom)) {
+            pendingLayerRecreate = false
+            recreateBackdropLayers()
+            layerHeadroomTracker.onLayersAllocated(managed, rawHeadroom)
+        }
         val colorSpaceChanged = effectScope.colorManagedNativeGlass != managed
         effectScope.colorManagedNativeGlass = managed
-        val headroom = nativeGlassDisplayHeadroom(view)
+        val headroom = nativeGlassOpticalHeadroom(rawHeadroom)
         val headroomChanged = effectScope.nativeGlassHeadroom != headroom
         effectScope.nativeGlassHeadroom = headroom
         val rawScale = samplingScale(size, this)
@@ -906,13 +1058,24 @@ private class DrawBackdropNode(
             appliedEffectRevision = revision
         }
 
+        val frame = stationaryMipTransform()
+        if (luminanceState != null && frame?.sharesCapture(stationaryFrame) != true) {
+            updateLuminanceRegion()
+        }
+        stationaryFrame = frame
         if (effectScope.nativeMaterialCompleted) {
             onDrawBehind?.invoke(this)
             drawBackdropLayer()
             recordExportedBackdrop()
-            withForegroundClip {
+            if (clipForeground) {
+                withForegroundClip {
+                    onDrawSurface?.invoke(this)
+                    this@draw.drawContent()
+                    onDrawFront?.invoke(this)
+                }
+            } else {
                 onDrawSurface?.invoke(this)
-                this@draw.drawContent()
+                drawContent()
                 onDrawFront?.invoke(this)
             }
         } else if (shapeProvider.shape.createOutline(size, layoutDirection, this).needsConcaveClip()) {
@@ -987,6 +1150,7 @@ private class DrawBackdropNode(
     fun updateBackdrop(value: Backdrop) {
         if (backdrop === value) return
         recordedSourceSignature = null
+        recordedStaticKey = null
         // An old source's in-flight snapshot must not publish into the replacement.
         luminanceGeneration++
         luminanceJob?.cancel()
@@ -1288,6 +1452,7 @@ private class DrawBackdropNode(
         // Publish the filter only while recording its matching source planes. Applying it
         // to a retained atlas from the previous frame can expose rectangular artifacts.
         // The wrapped layer that records this draw must observe effect changes itself.
+        recordedStaticKey = null
         effectRevision++
         invalidateDraw()
     }
@@ -1306,16 +1471,66 @@ private class DrawBackdropNode(
         padding = effectScope.padding
     }
 
+    private fun recreateBackdropLayers() {
+        val graphicsContext = requireGraphicsContext()
+        graphicsLayer?.let(graphicsContext::releaseGraphicsLayer)
+        graphicsLayer = graphicsContext.createGraphicsLayer()
+        atlasBackingLayer?.let(graphicsContext::releaseGraphicsLayer)
+        atlasBackingLayer = null
+        atlasPasses?.release()
+        atlasPasses = null
+        atlasProducerLayer = null
+        consumerBacking.reset()
+        recordedSourceSignature = null
+        recordedStaticKey = null
+        appliedEffectRevision = -1
+    }
+
     override fun onAttach() {
         val graphicsContext = requireGraphicsContext()
         graphicsLayer = graphicsContext.createGraphicsLayer()
         observeBackdropSource()
+        layerHeadroomTracker.reset()
+        pendingLayerRecreate = false
+        dynamicRangeObservation?.invoke()
+        dynamicRangeObservation = observeGlassDynamicRangeChanges(requireView()) { event ->
+            if (!isAttached || luminanceOnly || !effectScope.size.width.isFinite()) return@observeGlassDynamicRangeChanges
+            if (event == GlassDynamicRangeEvent.WindowResumed) {
+                layerHeadroomTracker.markWindowResumed()
+            }
+            val view = requireView()
+            val managed = nativeGlassNeedsColorManagement(view)
+            val rawHeadroom = nativeGlassRawDisplayHeadroom(view)
+            val opticalHeadroom = nativeGlassOpticalHeadroom(rawHeadroom)
+            val recreate = (event == GlassDynamicRangeEvent.ForceLayerRecreate && managed) ||
+                layerHeadroomTracker.needsLayerRecreation(
+                    managed,
+                    rawHeadroom,
+                    settled = event == GlassDynamicRangeEvent.Settled,
+                )
+            if (recreate) {
+                if (!pendingLayerRecreate) {
+                    pendingLayerRecreate = true
+                    invalidateDrawCache()
+                    view.invalidate()
+                }
+            } else if (managed != effectScope.colorManagedNativeGlass ||
+                opticalHeadroom != effectScope.nativeGlassHeadroom
+            ) {
+                invalidateDrawCache()
+                view.invalidate()
+            }
+        }
         appliedEffectRevision = -1
     }
 
     override fun onDetach() {
         sourceObservation?.invoke()
         sourceObservation = null
+        dynamicRangeObservation?.invoke()
+        dynamicRangeObservation = null
+        layerHeadroomTracker.reset()
+        pendingLayerRecreate = false
         luminanceGeneration++
         luminanceJob?.cancel()
         luminanceJob = null
@@ -1336,8 +1551,10 @@ private class DrawBackdropNode(
         foregroundClipRoundRect = null
 
         effectScope.reset()
+        stationaryFrame = null
         completedLayout = false
         recordedSourceSignature = null
+        recordedStaticKey = null
         layoutCoordinates = null
         exportedBackdrop?.clearRecordingCoordinates()
     }

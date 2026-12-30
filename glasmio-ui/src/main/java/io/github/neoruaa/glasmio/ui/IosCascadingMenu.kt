@@ -52,10 +52,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.isFinite
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -85,6 +87,7 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private fun submenuSpring(dampingRatio: Float, responseSeconds: Float) = spring<Float>(
@@ -103,6 +106,80 @@ private val HeaderActionIconSpacing = 6.dp
 private val HeaderActionLabelPadding = 8.dp
 private val HeaderActionVerticalPadding = 8.dp
 private const val SubmenuExpandedLabelWeight = 600f
+
+/** The selected row is local to its unscaled parent list. */
+internal data class SubmenuLevel(val source: Rect, val height: Float)
+internal data class SubmenuFrame(val bounds: Rect, val scale: Float)
+
+/** Interpolate the two complete list stacks, including the moving container anchor. */
+internal fun submenuLayout(
+    root: Rect,
+    levels: List<SubmenuLevel>,
+    anchor: Offset,
+    above: Boolean,
+    availableHeight: Float,
+    density: Float,
+    progress: Float,
+    entering: Boolean,
+): List<SubmenuFrame> {
+    if (levels.isEmpty() || root.isEmpty) return listOf(SubmenuFrame(root, 1f))
+    val step = 12f * density
+    fun stack(depth: Int): List<SubmenuFrame> = buildList {
+        var panel = root
+        val limit = maxOf(availableHeight, root.height * .97f.pow(depth).coerceAtLeast(.5f), 1f)
+        for (i in 0..depth) {
+            val scale = .97f.pow(depth - i).coerceIn(.5f, 1f)
+            add(SubmenuFrame(panel, scale))
+            if (i == depth) break
+            val level = levels[i]
+            val inset = minOf((i + 1) * step, (limit - 1f).coerceAtLeast(0f))
+            val height = level.height.coerceAtMost(limit - inset)
+            val minY = if (above) root.bottom - limit else root.top + inset
+            val maxY = (if (above) root.bottom - inset else root.top + limit) - height
+            val row = if (above) panel.bottom - (panel.height - level.source.top) * scale
+                else panel.top + level.source.top * scale
+            val y = (row - step).coerceIn(minY, maxOf(minY, maxY))
+            panel = Rect(root.left, y, root.right, y + height)
+        }
+    }
+    val from = stack(levels.lastIndex)
+    val to = stack(levels.size)
+    val start = levels.last().source.translate(from.last().bounds.topLeft)
+    fun encompassingHeight(layers: List<SubmenuFrame>) = layers.maxOf { layer ->
+        val inset = if (above) root.bottom - layer.bounds.bottom else layer.bounds.top - root.top
+        inset + layer.bounds.height * layer.scale
+    }
+    val fromHeight = encompassingHeight(from)
+    val toHeight = encompassingHeight(to)
+    fun pivotY(height: Float): Float {
+        val top = if (above) root.bottom - height else root.top
+        return ((anchor.y - top) / height).coerceIn(0f, 1f)
+    }
+    val pivot = Offset(
+        ((anchor.x - root.left) / root.width).coerceIn(0f, 1f),
+        pivotY(fromHeight),
+    )
+    // Position and anchorPoint animate independently. Expanding their product
+    // leaves this cross term in the screen-space origin of the list.
+    val cross = progress * (1f - progress)
+    val hostShift = (toHeight - fromHeight) * (pivotY(toHeight) - pivot.y) * cross
+    val targetX = submenuPivotX(pivot.x)
+    val targetY = if (above) 1f else 0f
+    return to.mapIndexed { i, target ->
+        val initial = from.getOrNull(i) ?: SubmenuFrame(start, 1f)
+        val a = initial.bounds
+        val b = target.bounds
+        val drift = if (entering && i == levels.size) cross else 0f
+        val x = lerp(a.left, b.left, progress) + (b.width - a.width) * (targetX - pivot.x) * drift
+        val y = lerp(a.top, b.top, progress) + (b.height - a.height) * (targetY - pivot.y) * drift + hostShift
+        SubmenuFrame(Rect(Offset(x, y), Size(
+            lerp(a.width, b.width, progress).coerceAtLeast(1f),
+            lerp(a.height, b.height, progress).coerceAtLeast(1f),
+        )), lerp(initial.scale, target.scale, progress))
+    }
+}
+
+internal fun submenuPivotX(fraction: Float) = (fraction.coerceIn(0f, 1f) * 2f).roundToInt() * .5f
 
 /** Data adapter for the shared popup components; it does not own another menu style. */
 data class GlasmioCascadingMenuItem(
@@ -152,7 +229,15 @@ internal fun menuItemColumns(items: List<GlasmioCascadingMenuItem>, header: Glas
 }
 
 /** Prefer the original row. A unique title also survives callers rebuilding their entry objects. */
-private class OpenSubmenu(val item: GlasmioCascadingMenuItem, val uniqueTitle: Boolean) {
+private class OpenSubmenu(
+    val item: GlasmioCascadingMenuItem,
+    val uniqueTitle: Boolean,
+    val source: Rect? = null,
+) {
+    var expanded by mutableStateOf(true)
+    val geometry = Animatable(0f)
+    val appearance = Animatable(0f)
+
     fun indexIn(items: List<GlasmioCascadingMenuItem>): Int? {
         var index = items.indexOfFirst { it === item }
         if (index < 0 && uniqueTitle) {
@@ -204,12 +289,26 @@ fun GlasmioCascadingMenu(
     viewportBounds: Rect? = null,
     itemHeight: Dp = DefaultMenuItemHeight,
     separatorHeight: Dp = MenuSeparatorHeight,
+    popoverMotion: Boolean = false,
 ) {
     var open by remember { mutableStateOf(true) }
     var submenu by remember { mutableStateOf<OpenSubmenu?>(null) }
     val previous = submenu
     val selectedIndex = previous?.indexIn(items)
     val selectedItem = selectedIndex?.let { items[it] }
+    var descendantPath by remember { mutableStateOf(emptyList<OpenSubmenu>()) }
+    val panels = buildList {
+        var item = selectedItem ?: return@buildList
+        add(item)
+        for (level in descendantPath) {
+            val index = level.indexIn(item.children) ?: break
+            item = item.children[index]
+            add(item)
+        }
+    }
+    if (panels.isNotEmpty() && panels.lastIndex < descendantPath.size) {
+        SideEffect { descendantPath = descendantPath.take(panels.lastIndex) }
+    }
     var childExpanded by remember { mutableStateOf(false) }
     var childHeadingPlaced by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -217,6 +316,7 @@ fun GlasmioCascadingMenu(
         if (selectedItem == null) {
             SideEffect {
                 submenu = null
+                descendantPath = emptyList()
                 childExpanded = false
                 childHeadingPlaced = false
             }
@@ -241,21 +341,15 @@ fun GlasmioCascadingMenu(
         visibilityThreshold = 0.001f,
         label = "Submenu appearance",
     )
-    val openingPivot = remember { Animatable(1f) }
-    LaunchedEffect(submenu != null) {
-        if (submenu == null) openingPivot.snapTo(1f)
-        else openingPivot.animateTo(0f, SubmenuOpenGeometry)
-    }
     val menuScale = remember {
-        MenuScaleMotion(
-            scale = { 1f - 0.03f * geometry.coerceIn(0f, 1f) },
-            isSettled = {
-                val target = if (childExpanded) 1f else 0f
-                geometry == target && appearance == target
-            },
-        )
+        MenuScaleMotion {
+            val target = if (childExpanded) 1f else 0f
+            geometry == target && appearance == target &&
+                descendantPath.none { it.geometry.isRunning || it.appearance.isRunning }
+        }
     }
-    fun parentContentAlpha() = 1f - 0.5f * geometry.coerceIn(0f, 1f)
+    fun parentContentAlpha() = if (open) 1f - 0.5f * geometry.coerceIn(0f, 1f) else 1f
+    var hostWindowScreenOrigin by remember { mutableStateOf(Offset.Zero) }
     var menuBounds by remember { mutableStateOf<Rect?>(null) }
     var popupScreenOrigin by remember { mutableStateOf<Offset?>(null) }
     val density = LocalDensity.current
@@ -296,8 +390,9 @@ fun GlasmioCascadingMenu(
         }
     }
     val menuHeight = with(density) {
-        paddedMenuHeight(headerHeightPx + itemHeights.sumOf { it.roundToPx() } +
+        val requested = paddedMenuHeight(headerHeightPx + itemHeights.sumOf { it.roundToPx() } +
             items.count { it.separatorBefore } * separatorHeight.roundToPx())
+        if (popoverMotion) requested else limitedMenuHeight(requested)
     }
     val visibleParentHeightPx = with(density) { minOf(menuHeight, safeViewport.height.toDp()).roundToPx() }
     val selectedBounds = selectedIndex?.let { index ->
@@ -321,6 +416,33 @@ fun GlasmioCascadingMenu(
     }
     val movedIndex = selectedIndex.takeIf { visibleSource?.isEmpty == false && popupScreenOrigin?.isFinite == true }
     if (visibleSource?.isEmpty == true) LaunchedEffect(Unit) { childExpanded = false }
+    // Use row coordinates in their own lists. Screen coordinates move as the rear
+    // lists shrink, including when a third or fourth level is being presented.
+    val root = menuBounds
+    val anchorPoint = (menuAnchorState?.layoutBounds ?: anchorBounds)?.center?.plus(hostWindowScreenOrigin)
+    val stack = if (root != null && movedIndex != null && visibleSource != null && panels.isNotEmpty()) with(density) {
+        val levels = panels.mapIndexed { depth, item ->
+            val row = if (depth == 0) visibleSource.translate(-root.topLeft)
+                else requireNotNull(descendantPath[depth - 1].source)
+            val heading = if (depth == 0) itemHeights[movedIndex] else menuItemHeight(itemHeight, item.title, item.subtitle)
+            val rows = item.children.sumOf { menuItemHeight(itemHeight, it.title, it.subtitle).roundToPx() }
+            val separators = 1 + item.children.count { it.separatorBefore }
+            val height = paddedMenuHeight(heading.roundToPx() + rows + separators * separatorHeight.roundToPx())
+            SubmenuLevel(row, limitedMenuHeight(height).toPx())
+        }
+        val front = descendantPath.getOrNull(panels.lastIndex - 1)
+        val available = if (menuScale.opensAbove) root.bottom - safeViewport.top - hostWindowScreenOrigin.y
+            else safeViewport.bottom + hostWindowScreenOrigin.y - root.top
+        submenuLayout(root, levels, anchorPoint ?: root.topCenter, menuScale.opensAbove,
+            minOf(available, MenuMaximumHeight.toPx()), this.density, front?.geometry?.value ?: geometry,
+            childExpanded && front?.expanded != false)
+    } else emptyList()
+    SideEffect {
+        menuScale.scale = stack.firstOrNull()?.scale ?: 1f
+        menuScale.shift = if (root != null && stack.isNotEmpty()) stack.first().bounds.top - root.top else 0f
+        menuScale.pivotX = if (root != null && !root.isEmpty && anchorPoint != null)
+            submenuPivotX((anchorPoint.x - root.left) / root.width) else .5f
+    }
     val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     val columns = menuItemColumns(items)
     val extraCheckWidth = if (columns.checks && columns.icons) MenuItemCheckWidth + MenuItemCheckSpacing else 0.dp
@@ -348,6 +470,7 @@ fun GlasmioCascadingMenu(
             snapshotFlow { geometry == 0f && appearance == 0f }.first { it }
             if (!childExpanded) {
                 submenu = null
+                descendantPath = emptyList()
                 childHeadingPlaced = false
             }
         }
@@ -356,15 +479,21 @@ fun GlasmioCascadingMenu(
     fun close(action: (() -> Unit)? = null) {
         if (!open) return
         pendingAction = action
-        childExpanded = false
+        // Dismissing the presentation hands off the rear list as it is, without
+        // first navigating up through every visible child.
         open = false
+    }
+
+    fun navigateUp() {
+        if (descendantPath.isNotEmpty()) descendantPath.last().expanded = false
+        else childExpanded = false
     }
 
     GlasmioMenu(
         expanded = open,
         onExpandedChange = {
             if (!it) {
-                if (childExpanded) childExpanded = false else close()
+                if (childExpanded) navigateUp() else close()
             }
         },
         itemCount = items.size + headerRows,
@@ -383,16 +512,18 @@ fun GlasmioCascadingMenu(
         onMenuAlphaChanged = { onTriggerAlphaChanged?.invoke(1f - it) },
         menuAnchorState = menuAnchorState,
         morphFromAnchor = morphFromAnchor,
+        popoverMotion = popoverMotion,
         viewportBounds = viewportBounds,
         onClosed = {
             if (!open) {
+                val action = pendingAction
+                pendingAction = null
                 onDismiss()
-                pendingAction?.invoke()
+                action?.invoke()
             }
         },
         // Both placements of the trigger live in the same Popup composition.
         overlayContent = { menuAlpha ->
-            var hostWindowScreenOrigin by remember { mutableStateOf(Offset.Zero) }
             val hostScreenLocation = remember { IntArray(2) }
             val hostWindowLocation = remember { IntArray(2) }
             Box(
@@ -407,132 +538,187 @@ fun GlasmioCascadingMenu(
                 }.semantics { paneTitle = title },
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
+                if (!open || stack.isEmpty()) return@Box
                 val index = movedIndex ?: return@Box
                 val selected = selectedItem ?: return@Box
                 val parent = menuBounds ?: return@Box
                 val origin = popupScreenOrigin?.takeIf { it.isFinite } ?: return@Box
-                val bounds = requireNotNull(selectedBounds)
-                val source = requireNotNull(visibleSource)
-                val popupOriginInHost = origin - hostWindowScreenOrigin
-                val p = geometry
-                val revealProgress = p.coerceIn(0f, 1f)
-                val childItemsInteractive = childExpanded && p > 0.95f
-                val selectedRowHeight = itemHeights[index]
-                val appearanceProgress = appearance.coerceIn(0f, 1f)
-                val onePixel = with(density) { 1.toDp() }
-                val viewportHeight = with(density) { safeViewport.height.toDp() }
-                val viewportWidth = with(density) { safeViewport.width.toDp() }
-                val verticalMargin = minOf(12.dp, (viewportHeight - onePixel).coerceAtLeast(0.dp) / 2)
-                val topLimit = with(density) { (safeViewport.top - popupOriginInHost.y).toDp() } + verticalMargin
-                val bottomLimit = with(density) { (safeViewport.bottom - popupOriginInHost.y).toDp() } - verticalMargin
-                val sourceHeight = with(density) { source.height.toDp() }
-                val childRows = selected.children
-                val childColumns = menuItemColumns(childRows, selected)
-                val separatorInset = if (childColumns.checks) MenuItemHorizontalInset else 12.dp
-                val childHeight by remember(density, childRows, selectedRowHeight, itemHeight, separatorHeight) {
-                    derivedStateOf {
-                        with(density) {
-                            val rows = childRows.sumOf { menuItemHeight(itemHeight, it.title, it.subtitle).roundToPx() }
-                            val separators = 1 + childRows.count { it.separatorBefore }
-                            paddedMenuHeight(selectedRowHeight.roundToPx() + rows + separators * separatorHeight.roundToPx())
+                Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { close() })
+                panels.forEachIndexed { panelDepth, activePanel ->
+                    val entry = descendantPath.getOrNull(panelDepth - 1)
+                    key(entry) {
+                        val bounds = entry?.source ?: requireNotNull(selectedBounds)
+                        val source = entry?.source ?: requireNotNull(visibleSource)
+                        val opened = childExpanded && entry?.expanded != false
+                        if (entry != null) {
+                            LaunchedEffect(opened) {
+                                entry.geometry.animateTo(if (opened) 1f else 0f, if (opened) SubmenuOpenGeometry else SubmenuCloseGeometry)
+                            }
+                            LaunchedEffect(opened) {
+                                entry.appearance.animateTo(if (opened) 1f else 0f, if (opened) SubmenuOpenAppearance else SubmenuCloseAppearance)
+                            }
+                            if (!opened) {
+                                LaunchedEffect(entry) {
+                                    snapshotFlow { entry.geometry.value == 0f && entry.appearance.value == 0f }.first { it }
+                                    if (descendantPath.lastOrNull() === entry) descendantPath = descendantPath.dropLast(1)
+                                }
+                            }
                         }
-                    }
-                }
-                val targetHeight = minOf(childHeight, (bottomLimit - topLimit).coerceAtLeast(onePixel))
-                val sourceTop = with(density) { (source.top - origin.y).toDp() }
-                val targetTop = (sourceTop - 10.dp).coerceIn(topLimit, (bottomLimit - targetHeight).coerceAtLeast(topLimit))
-                val sourceLeft = with(density) { (source.left - origin.x).toDp() }
-                val sourceWidth = with(density) { source.width.toDp() }
-                val targetWidth = (with(density) { bounds.width.toDp() } + 20.dp)
-                    .coerceIn(onePixel, viewportWidth.coerceAtLeast(onePixel))
-                val horizontalMargin = minOf(12.dp, (viewportWidth - targetWidth).coerceAtLeast(0.dp) / 2)
-                val leftLimit = with(density) { (safeViewport.left - popupOriginInHost.x).toDp() } + horizontalMargin
-                val rightLimit = with(density) { (safeViewport.right - popupOriginInHost.x).toDp() } - horizontalMargin
-                val targetLeft = (sourceLeft - 10.dp).coerceIn(leftLimit, (rightLimit - targetWidth).coerceAtLeast(leftLimit))
-                // Retain the horizontal pivot transfer. Align the vertical motion to the
-                // selected row so growth cannot pull the heading above its destination.
-                val anchorCenter = anchorBounds?.center
-                val pivotX = anchorCenter?.let { ((it.x - parent.left) / parent.width).coerceIn(0f, 1f) } ?: 0.5f
-                val movingPivot = openingPivot.value.coerceIn(0f, 1f) * p
-                val top = sourceTop + (targetTop - sourceTop) * revealProgress
-                val left = sourceLeft + (targetLeft - sourceLeft) * p -
-                    (targetWidth - sourceWidth) * ((pivotX - 0.5f) * movingPivot)
-                val surfaceOutset = 10.dp * (1f - maxOf(revealProgress, appearanceProgress))
-                val headerOffset = with(density) { (bounds.top - source.top).toDp() } * (1f - revealProgress)
-                Box(Modifier.fillMaxSize().clickable(interactionSource = null, indication = null) { childExpanded = false })
-                CompositionLocalProvider(
-                    LocalMenuItemColumns provides childColumns,
-                    LocalMenuSurfaceReveal provides MenuSurfaceReveal(
-                        progress = revealProgress,
-                        cornerRadius = 32.dp,
-                        contentWidth = (targetWidth - 20.dp).coerceAtLeast(onePixel),
-                        surfaceOutset = surfaceOutset,
-                        headingHeight = selectedRowHeight,
-                        headingOffset = headerOffset,
-                    ),
-                ) {
-                    GlasmioContextMenu(
-                        visible = true,
-                        modifier = Modifier.absoluteOffset(left, top).graphicsLayer { alpha = menuAlpha() },
-                        backdrop = backdrop,
-                        exportChildBackdrop = false,
-                        compact = true,
-                        menuWidth = (sourceWidth + (targetWidth - sourceWidth) * p).coerceAtLeast(onePixel),
-                        heightOverride = (sourceHeight + (targetHeight - sourceHeight) * revealProgress).coerceAtLeast(onePixel),
-                        shadowAlpha = appearanceProgress,
-                        highlightAlpha = appearanceProgress,
-                        itemCount = selected.children.size + 1,
-                    ) { childBackdrop ->
+                        val p = entry?.geometry?.value ?: geometry
+                        val revealProgress = p.coerceIn(0f, 1f)
+                        val reachedFront = panelDepth == panels.lastIndex
+                        val childItemsInteractive = reachedFront && opened && p > 0.95f
+                        val nextEntry = descendantPath.getOrNull(panelDepth)
+                        val selectedRowHeight = itemHeights[index]
+                        val headingHeight = if (panelDepth == 0) selectedRowHeight else
+                            menuItemHeight(itemHeight, activePanel.title, activePanel.subtitle)
+                        val appearanceProgress = (entry?.appearance?.value ?: appearance).coerceIn(0f, 1f)
+                        val onePixel = with(density) { 1.toDp() }
+                        val childRows = activePanel.children
+                        val childColumns = menuItemColumns(childRows, activePanel)
+                        val separatorInset = if (childColumns.checks) MenuItemHorizontalInset else 12.dp
+                        val layer = stack[panelDepth + 1]
+                        val top = with(density) { (layer.bounds.top - origin.y).toDp() }
+                        val left = with(density) { (layer.bounds.left - origin.x).toDp() }
+                        val targetWidth = with(density) { parent.width.toDp() }
+                        val surfaceOutset = 10.dp * (1f - maxOf(revealProgress, appearanceProgress))
+                        val headerOffset = with(density) { (bounds.top - source.top).toDp() } * (1f - revealProgress)
                         CompositionLocalProvider(
-                            LocalMenuItemDragSelectionEnabled provides childItemsInteractive,
-                            LocalMenuItemAutoNavigationDelayMillis provides SubmenuNavigationDelayMillis,
+                            LocalMenuItemColumns provides childColumns,
+                            LocalMenuSurfaceReveal provides MenuSurfaceReveal(
+                                progress = revealProgress,
+                                cornerRadius = 32.dp,
+                                contentWidth = (targetWidth - 20.dp).coerceAtLeast(onePixel),
+                                surfaceOutset = surfaceOutset,
+                                headingHeight = headingHeight,
+                                headingOffset = headerOffset,
+                            ),
                         ) {
-                            requireNotNull(submenuTriggers[index])(
-                                CascadingRow(
-                                    item = selected,
-                                    titleStyle = menuLabelStyle(triggerTitleStyle, selectedTitleWeight, appearanceProgress),
-                                    height = selectedRowHeight,
-                                    backdrop = childBackdrop,
-                                    iconTint = if (selected.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
-                                    disclosureDescription = if (childExpanded) expandedDescription else collapsedDescription,
-                                    onClick = { childExpanded = !childExpanded },
-                                    modifier = Modifier
-                                        .wrapContentHeight(align = Alignment.Top, unbounded = true)
-                                        .offset(y = headerOffset)
-                                        .onPlaced { childHeadingPlaced = true },
-                                    progress = appearanceProgress,
-                                ),
-                            )
-                        }
-                        val childScroll = rememberScrollState()
-                        Column(
-                            Modifier.weight(1f)
-                                .graphicsLayer { alpha = appearanceProgress }
-                                .verticalScroll(childScroll, enabled = childScroll.maxValue > 0),
-                        ) {
-                            GlasmioMenuSeparator(height = separatorHeight, horizontalInset = separatorInset)
-                            CompositionLocalProvider(
-                                LocalIosPopupMenuInteractive provides (
-                                    LocalIosPopupMenuInteractive.current && childItemsInteractive
-                                ),
-                            ) {
-                                selected.children.forEach { item ->
-                                    if (item.separatorBefore) {
-                                        GlasmioMenuSeparator(height = separatorHeight, horizontalInset = separatorInset)
+                            GlasmioContextMenu(
+                                visible = true,
+                                modifier = Modifier.absoluteOffset(left, top).graphicsLayer {
+                                    alpha = menuAlpha()
+                                    transformOrigin = menuScale.origin
+                                    // Compose lays out whole pixels. Keep the animated frame and
+                                    // its fixed edge at their subpixel positions.
+                                    val x = layer.bounds.left - origin.x
+                                    val y = layer.bounds.top - origin.y
+                                    translationX = x - x.roundToInt() +
+                                        (layer.bounds.width - size.width) * transformOrigin.pivotFractionX
+                                    translationY = y - y.roundToInt() +
+                                        (layer.bounds.height - size.height) * transformOrigin.pivotFractionY
+                                    scaleX = layer.scale * layer.bounds.width / size.width.coerceAtLeast(1f)
+                                    scaleY = layer.scale * layer.bounds.height / size.height.coerceAtLeast(1f)
+                                }
+                                    .then(if (reachedFront) Modifier else Modifier.semantics { hideFromAccessibility() }),
+                                backdrop = backdrop,
+                                exportChildBackdrop = false,
+                                compact = true,
+                                menuWidth = with(density) { layer.bounds.width.toDp() },
+                                heightOverride = with(density) { layer.bounds.height.toDp() },
+                                shadowAlpha = appearanceProgress,
+                                highlightAlpha = appearanceProgress,
+                                itemCount = childRows.size + 1,
+                            ) { childBackdrop ->
+                                CompositionLocalProvider(
+                                    LocalIosPopupMenuInteractive provides (
+                                        LocalIosPopupMenuInteractive.current && childItemsInteractive
+                                    ),
+                                    LocalMenuItemDragSelectionEnabled provides childItemsInteractive,
+                                    LocalMenuItemAutoNavigationDelayMillis provides SubmenuNavigationDelayMillis,
+                                ) {
+                                    if (panelDepth == 0) {
+                                        val row = CascadingRow(
+                                            item = selected,
+                                            titleStyle = menuLabelStyle(triggerTitleStyle, selectedTitleWeight, appearanceProgress),
+                                            height = selectedRowHeight,
+                                            backdrop = childBackdrop,
+                                            iconTint = if (selected.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
+                                            disclosureDescription = if (childExpanded) expandedDescription else collapsedDescription,
+                                            onClick = ::navigateUp,
+                                            modifier = Modifier
+                                                .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                                                .offset(y = headerOffset)
+                                                .onPlaced { childHeadingPlaced = true },
+                                            progress = appearanceProgress,
+                                        )
+                                        requireNotNull(submenuTriggers[index])(row)
+                                    } else {
+                                        val headingWeight = rememberMenuLabelWeight(activePanel.title, triggerTitleStyle)
+                                        val row = CascadingRow(
+                                            item = activePanel,
+                                            titleStyle = menuLabelStyle(triggerTitleStyle, headingWeight, appearanceProgress),
+                                            height = headingHeight,
+                                            backdrop = childBackdrop,
+                                            iconTint = if (activePanel.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
+                                            disclosureDescription = if (opened) expandedDescription else collapsedDescription,
+                                            onClick = ::navigateUp,
+                                            progress = appearanceProgress,
+                                        )
+                                        CascadingMenuRow(row)
                                     }
-                                    GlasmioMenuItem(
-                                        title = item.title,
-                                        subtitle = item.subtitle,
-                                        rowHeight = menuItemHeight(itemHeight, item.title, item.subtitle),
-                                        systemName = item.systemName,
-                                        icon = item.icon,
-                                        checked = item.checked,
-                                        reserveIconSpace = false,
-                                        iconTint = if (item.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
-                                        backdrop = childBackdrop,
-                                        enabled = item.enabled,
-                                        onClick = { close(item.onClick) },
-                                    )
+                                }
+                                val childScroll = rememberScrollState()
+                                Column(
+                                    Modifier.weight(1f)
+                                        .graphicsLayer {
+                                            val childAppearance = nextEntry?.appearance?.value?.coerceIn(0f, 1f) ?: 0f
+                                            alpha = appearanceProgress * (1f - childAppearance * 0.5f)
+                                        }
+                                        .verticalScroll(childScroll, enabled = childItemsInteractive && childScroll.maxValue > 0),
+                                ) {
+                                    GlasmioMenuSeparator(height = separatorHeight, horizontalInset = separatorInset)
+                                    CompositionLocalProvider(
+                                        LocalIosPopupMenuInteractive provides (
+                                            LocalIosPopupMenuInteractive.current && childItemsInteractive
+                                        ),
+                                        LocalMenuItemDragSelectionEnabled provides childItemsInteractive,
+                                    ) {
+                                        childRows.forEachIndexed row@{ childIndex, item ->
+                                            if (item.separatorBefore) {
+                                                GlasmioMenuSeparator(height = separatorHeight, horizontalInset = separatorInset)
+                                            }
+                                            val rowHeight = menuItemHeight(itemHeight, item.title, item.subtitle)
+                                            if (nextEntry?.indexIn(childRows) == childIndex) {
+                                                Spacer(Modifier.height(rowHeight))
+                                                return@row
+                                            }
+                                            val opensSubmenu = item.children.isNotEmpty()
+                                            val rowCoordinates = remember(item) { arrayOfNulls<LayoutCoordinates>(1) }
+                                            CompositionLocalProvider(
+                                                LocalMenuItemAutoNavigationDelayMillis provides
+                                                    SubmenuNavigationDelayMillis.takeIf { opensSubmenu },
+                                            ) {
+                                                val row = CascadingRow(
+                                                    item = item,
+                                                    titleStyle = MenuLabelStyle(itemTitleStyle),
+                                                    height = rowHeight,
+                                                    backdrop = childBackdrop,
+                                                    iconTint = if (item.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content,
+                                                    disclosureDescription = collapsedDescription.takeIf { opensSubmenu },
+                                                    modifier = if (opensSubmenu) Modifier.onGloballyPositioned { rowCoordinates[0] = it } else Modifier,
+                                                    onClick = {
+                                                        if (opensSubmenu) {
+                                                            if (descendantPath.size != panelDepth || !childExpanded) return@CascadingRow
+                                                            val coordinates = rowCoordinates[0]?.takeIf { it.isAttached }
+                                                            if (coordinates != null) {
+                                                                val start = coordinates.localToScreen(Offset.Zero)
+                                                                val size = coordinates.size
+                                                                if (start.isFinite && size.width > 0 && size.height > 0) {
+                                                                    descendantPath += OpenSubmenu(
+                                                                        item,
+                                                                        childRows.count { it.title == item.title } == 1,
+                                                                        Rect(start - layer.bounds.topLeft, Size(size.width.toFloat(), size.height.toFloat())),
+                                                                    )
+                                                                }
+                                                            }
+                                                        } else close(item.onClick)
+                                                    },
+                                                )
+                                                CascadingMenuRow(row)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -580,7 +766,7 @@ fun GlasmioCascadingMenu(
                 val iconTint = if (item.destructive) colors.destructive else if (useAccentIcons) colors.accent else colors.content
                 val rowModifier = Modifier.graphicsLayer { alpha = parentContentAlpha() }
                     .then(if (selectedIndex != null) Modifier.semantics { hideFromAccessibility() } else Modifier)
-                if (movedIndex == index) {
+                if (open && movedIndex == index) {
                     // Keep the original list geometry while the only copy of this row moves to the overlay.
                     Spacer(Modifier.height(rowHeight))
                 } else CompositionLocalProvider(
@@ -600,6 +786,7 @@ fun GlasmioCascadingMenu(
                             if (trigger == null) close(item.onClick)
                             else if (menuBounds != null) {
                                 submenu = OpenSubmenu(item, titleCounts[item.title] == 1)
+                                descendantPath = emptyList()
                                 childExpanded = true
                             }
                         },

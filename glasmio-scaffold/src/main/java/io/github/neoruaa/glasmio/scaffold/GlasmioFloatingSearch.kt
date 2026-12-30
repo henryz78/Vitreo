@@ -11,15 +11,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationSource
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -73,6 +77,7 @@ import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.zIndex
@@ -95,12 +100,14 @@ import io.github.neoruaa.glasmio.ui.CompactBottomControlIconSize
 import io.github.neoruaa.glasmio.ui.CompactBottomControlSize
 import io.github.neoruaa.glasmio.ui.GlasmioIconButton
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBar
+import io.github.neoruaa.glasmio.ui.GlasmioNavigationIcon
 import io.github.neoruaa.glasmio.ui.GlasmioNavigationBarStyle
 import io.github.neoruaa.glasmio.ui.GlasmioTabItem
 import io.github.neoruaa.glasmio.ui.GlasmioBadgedBox
 import io.github.neoruaa.glasmio.ui.GlasmioBarButtonItemBadge
 import io.github.neoruaa.glasmio.ui.glasmioBadgeSemantics
 import io.github.neoruaa.glasmio.ui.GlasmioSearchToolbar
+import io.github.neoruaa.glasmio.ui.LocalGlasmioFloatingSearchToolbar
 import io.github.neoruaa.glasmio.ui.NavigationBarSurfaceHeight
 import kotlin.math.roundToInt
 
@@ -137,6 +144,7 @@ fun GlasmioFloatingSearch(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val density = LocalDensity.current
+    val topTabs = LocalGlasmioNavigationLayout.current == GlasmioNavigationLayout.TopTabs
     val searchHeight = LocalGlassDimensions.current.iconButtonSize
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
@@ -179,7 +187,6 @@ fun GlasmioFloatingSearch(
 
     val navigationInsets = WindowInsets.navigationBars
     val imeInsets = WindowInsets.ime
-    val topTabs = LocalGlasmioNavigationLayout.current == GlasmioNavigationLayout.TopTabs
     val topInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top)
     val baseBottomInsets = WindowInsets.glasmioBottomControlInsets
     val bottomControlInsets = remember(baseBottomInsets, extraBottomSpacing) {
@@ -254,6 +261,7 @@ fun GlasmioFloatingSearch(
         SearchBarLayer(
             active = active,
             progress = morph.progressState,
+            controlHeight = searchHeight,
             toolbarPadding = toolbarPadding,
             backdrop = toolbarBackdrop,
             query = query,
@@ -279,9 +287,11 @@ fun GlasmioFloatingSearch(
  * this capsule share [GlasmioSearchTransition], so both sides of the swap follow one spring.
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun BoxScope.SearchBarLayer(
     active: Boolean,
     progress: State<Float>,
+    controlHeight: Dp,
     toolbarPadding: PaddingValues,
     backdrop: Backdrop,
     query: TextFieldValue,
@@ -300,7 +310,26 @@ private fun BoxScope.SearchBarLayer(
         return
     }
     val direction = LocalLayoutDirection.current
-    val controlHeight = LocalGlassDimensions.current.iconButtonSize
+    val sidePadding = if (!topAligned) {
+        val ime = WindowInsets.ime
+        val imeSource = WindowInsets.imeAnimationSource
+        val imeTarget = WindowInsets.imeAnimationTarget
+        val insets = if (usesHorizontalNavigationBar()) {
+            Modifier.padding(glasmioHorizontalContentPadding())
+        } else {
+            Modifier.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal))
+        }
+        insets.layout { measurable, constraints ->
+            // Track the same inset frames as the toolbar's bottom padding.
+            val margin = floatingSearchSideMargin(
+                ime.getBottom(this), imeSource.getBottom(this), imeTarget.getBottom(this),
+            ).roundToPx().coerceAtMost(constraints.maxWidth / 2)
+            val child = measurable.measure(constraints.offset(horizontal = -2 * margin))
+            layout(child.width + 2 * margin, child.height) { child.place(margin, 0) }
+        }
+    } else Modifier.padding(glasmioHorizontalContentPadding(PaddingValues(horizontal = 8.dp)))
+    val dimensions = LocalGlassDimensions.current
+    val toolbarDimensions = remember(dimensions, controlHeight) { dimensions.copy(iconButtonSize = controlHeight) }
     var toolbarOriginInWindow by remember { mutableStateOf<Offset?>(null) }
     val source = sourceBoundsInWindow?.takeIf {
         it.width > 0f && it.height > 0f &&
@@ -310,7 +339,7 @@ private fun BoxScope.SearchBarLayer(
         modifier = Modifier
             .align(if (topAligned) Alignment.TopCenter else Alignment.BottomCenter)
             .fillMaxWidth()
-            .padding(glasmioHorizontalContentPadding(PaddingValues(horizontal = 8.dp)))
+            .then(sidePadding)
             .padding(toolbarPadding),
     ) {
         Box(
@@ -339,7 +368,11 @@ private fun BoxScope.SearchBarLayer(
                     layout(maxWidth, envelopeHeight) { placeable.place(x, bottom - height) }
                 },
         ) {
-            CompositionLocalProvider(LocalGlassBackdrop provides backdrop) {
+            CompositionLocalProvider(
+                LocalGlassBackdrop provides backdrop,
+                LocalGlassDimensions provides toolbarDimensions,
+                LocalGlasmioFloatingSearchToolbar provides !topAligned,
+            ) {
                 GlasmioSearchToolbar(
                     query = query,
                     onQueryChange = onQueryChange,
@@ -355,6 +388,16 @@ private fun BoxScope.SearchBarLayer(
             }
         }
     }
+}
+
+internal fun floatingSearchSideMargin(imeBottom: Int, sourceBottom: Int, targetBottom: Int): Dp {
+    val resting = GlasmioAdaptiveNavigationDefaults.PortraitLayoutSideMargin
+    val keyboard = 8.dp
+    if (imeBottom <= 0) return resting
+    if (minOf(sourceBottom, targetBottom) > 0) return keyboard
+    val fullHeight = maxOf(sourceBottom, targetBottom, 1)
+    val fraction = (imeBottom.toFloat() / fullHeight).coerceAtMost(1f)
+    return resting + (keyboard - resting) * fraction
 }
 
 /**
@@ -400,7 +443,12 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     onReselect, modifier, detachTrailingItem, compactSize, backdrop, onItemBoundsChanged,
 )
 
-/** The horizontal layout centers joined items and places detached controls at the host's start and end. */
+/**
+ * The horizontal layout centers joined items and places detached controls at the host's start and end.
+ * Detached horizontal controls reserve [horizontalAccessorySpace] between their surfaces when possible.
+ * When [equalHorizontalTabs] is true in [GlasmioNavigationBarStyle.Horizontal], main tabs share the
+ * available width equally instead of sizing to their natural label widths.
+ */
 @Composable
 fun <T> GlasmioNavigationBarWithTrailingItem(
     items: List<GlasmioTabItem<T>>,
@@ -416,12 +464,45 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
     compactSize: Dp = CompactBottomControlSize,
     backdrop: Backdrop = LocalGlassBackdrop.current,
     onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
+    horizontalAccessorySpace: Dp = 0.dp,
+    onExpandedMainWidthChanged: ((Int) -> Unit)? = null,
+    equalHorizontalTabs: Boolean = false,
+) = GlasmioNavigationBarWithTrailingItem(
+    items, trailingItem, selectedKey, onSelected, onExpand, compactProgress, style, onReselect,
+    modifier, detachTrailingItem, compactSize, backdrop, onItemBoundsChanged,
+    horizontalAccessorySpace, onExpandedMainWidthChanged, equalHorizontalTabs, iconOverrides = emptyMap(),
+)
+
+/**
+ * Renders [iconOverrides] by key for both main tabs and the trailing item, joined or detached.
+ * [style] defaults to [GlasmioNavigationBarStyle.Portrait].
+ */
+@Composable
+fun <T> GlasmioNavigationBarWithTrailingItem(
+    items: List<GlasmioTabItem<T>>,
+    trailingItem: GlasmioTabItem<T>,
+    selectedKey: T,
+    onSelected: (T) -> Unit,
+    onExpand: () -> Unit,
+    compactProgress: State<Float>,
+    style: GlasmioNavigationBarStyle = GlasmioNavigationBarStyle.Portrait,
+    onReselect: ((T) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    detachTrailingItem: Boolean = true,
+    compactSize: Dp = CompactBottomControlSize,
+    backdrop: Backdrop = LocalGlassBackdrop.current,
+    onItemBoundsChanged: ((T, Rect) -> Unit)? = null,
+    horizontalAccessorySpace: Dp = 0.dp,
+    onExpandedMainWidthChanged: ((Int) -> Unit)? = null,
+    equalHorizontalTabs: Boolean = false,
+    iconOverrides: Map<T, GlasmioNavigationIcon>,
 ) {
     require(items.isNotEmpty()) { "At least one main navigation item is required." }
     require(items.none { it.key == trailingItem.key }) { "The trailing item key must be unique." }
     val mainItems = remember(items, trailingItem, detachTrailingItem) {
         if (detachTrailingItem) items else items + trailingItem
     }
+    val trailingIcon = iconOverrides[trailingItem.key]
     val isHorizontal = style == GlasmioNavigationBarStyle.Horizontal
     val surfaceHeight = style.surfaceHeight
     val auxiliaryActive = remember(compactProgress, detachTrailingItem) {
@@ -450,6 +531,8 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     onExpand = onExpand,
                     compactProgress = compactProgress,
                     style = style,
+                    equalHorizontalTabs = equalHorizontalTabs,
+                    iconOverrides = iconOverrides,
                     compactSize = compactSize,
                     backdrop = backdrop,
                     modifier = Modifier.zIndex(1f),
@@ -487,20 +570,26 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
                     ) {
                         GlasmioBadgedBox(
                             trailingItem.badge,
-                            modifier = if (trailingItem.badge != null) iconMovement else Modifier,
+                            modifier = iconMovement,
                             announceBadge = false,
                         ) {
-                            SfIcon(
-                                trailingItem.symbol,
-                                contentDescription = trailingItem.contentDescription,
-                                tint = LocalGlassColors.current.let { if (trailingItem.key == selectedKey) it.accent else it.content },
-                                size = style.iconSize,
-                                fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
-                                weight = if (isHorizontal) null else FontWeight.Medium,
-                                fontFeatureSettings = "'ss16' 1",
-                                fitGlyphToBounds = isHorizontal,
-                                modifier = if (trailingItem.badge == null) iconMovement else Modifier,
-                            )
+                            val iconTint = LocalGlassColors.current.let {
+                                if (trailingItem.key == selectedKey) it.accent else it.content
+                            }
+                            if (trailingIcon != null) {
+                                trailingIcon(Modifier, style.iconSize, iconTint)
+                            } else {
+                                SfIcon(
+                                    trailingItem.symbol,
+                                    contentDescription = trailingItem.contentDescription,
+                                    tint = iconTint,
+                                    size = style.iconSize,
+                                    fontSize = if (isHorizontal) TextUnit.Unspecified else 16.sp,
+                                    weight = if (isHorizontal) null else FontWeight.Medium,
+                                    fontFeatureSettings = "'ss16' 1",
+                                    fitGlyphToBounds = isHorizontal,
+                                )
+                            }
                         }
                     }
                 }
@@ -510,11 +599,20 @@ fun <T> GlasmioNavigationBarWithTrailingItem(
             val height = surfaceHeight.roundToPx()
             val auxiliaryWidth = height
             val gap = 8.dp.roundToPx()
-            val availableMainWidth = if (detachTrailingItem) (width - auxiliaryWidth - gap).coerceAtLeast(1) else width
+            val availableMainWidth = when {
+                !detachTrailingItem -> width
+                isHorizontal && horizontalAccessorySpace > 0.dp -> {
+                    val available = (width - auxiliaryWidth - gap).coerceAtLeast(1)
+                    (width - auxiliaryWidth - horizontalAccessorySpace.roundToPx())
+                        .coerceIn(compactSize.roundToPx().coerceIn(1, available), available)
+                }
+                else -> (width - auxiliaryWidth - gap).coerceAtLeast(1)
+            }
             val mainConstraints = if (isHorizontal) {
                 Constraints(maxWidth = availableMainWidth, minHeight = height, maxHeight = height)
             } else Constraints.fixed(availableMainWidth, height)
             val main = measurables[0].measure(mainConstraints)
+            onExpandedMainWidthChanged?.invoke(main.width)
             val auxiliary = measurables[1].measure(Constraints.fixed(auxiliaryWidth, height))
             layout(width, height) {
                 val progress = if (detachTrailingItem) 0f else compactProgress.value.coerceIn(0f, 1f)

@@ -10,6 +10,98 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class AnchoredPlacementTest {
+    @Test fun aStaleTimeoutCannotDismissANewerToastEvenWithIdenticalText() {
+        val host = GlasmioToastHostState()
+        host.show("Saved")
+        val first = checkNotNull(host.current)
+        host.show("Saved")
+        host.dismiss(first)
+        assertEquals("Saved", host.current?.title)
+        host.show("Copied", "Two items")
+        assertEquals("Two items", host.current?.body)
+        host.dismiss()
+        assertEquals(null, host.current)
+    }
+
+    @Test fun controlPreviewChoosesItsAttachmentBeforeClampingTheMenu() {
+        val window = IntSize(402, 874)
+        fun position(anchor: IntRect, control: Boolean = true, forced: Boolean = false): IntOffset {
+            var above = false
+            val provider = IosPopupPositionProvider(
+                targetMenuHeightPx = 146,
+                targetMenuWidthPx = 250,
+                horizontalInsetPx = 0,
+                viewport = IntRect(1, 1, 401, 873),
+                forceBelowAnchor = forced,
+                centerHorizontally = false,
+                viewportCenterXPx = null,
+                alignToAnchorStart = false,
+                anchorAlignment = Alignment.Start,
+                horizontalOvershootMarginPx = 0,
+                visualHostWidthPx = 250,
+                visualHostHeightPx = 146,
+                anchorOvershootVerticalPx = 0,
+                controlWindow = window.takeIf { control },
+                onAnchorOriginResolved = {},
+                onDirectionResolved = { above = it },
+            )
+            val result = provider.calculatePosition(anchor, window, LayoutDirection.Ltr, IntSize.Zero)
+            // Once chosen, the attachment survives anchor movement in the same popup.
+            val initial = above
+            provider.calculatePosition(IntRect(40, 20, 84, 64), window, LayoutDirection.Ltr, IntSize.Zero)
+            assertEquals(initial, above)
+            return result
+        }
+        // 24B156 UIControl attachment, replayed with the 26C62 layout arbiter.
+        val lower = IntRect(311, 576, 364, 612)
+        assertEquals(IntOffset(114, 157), position(IntRect(311, 157, 364, 193)))
+        assertEquals(IntOffset(114, 466), position(lower))
+        assertEquals(IntOffset(114, 576), position(lower, control = false))
+        assertEquals(IntOffset(114, 612), position(lower, forced = true))
+        assertEquals(IntOffset(16, 419), position(IntRect(16, 419, 60, 455)))
+        assertEquals(IntOffset(16, 310), position(IntRect(16, 420, 60, 456)))
+        assertEquals(IntOffset(76, 300), position(IntRect(181, 300, 221, 336)))
+        assertEquals(IntOffset(1, 1), position(IntRect(-6, -5, 38, 31)))
+    }
+
+    @Test fun toolbarButtonsOnOnePlateSharePlacementAndKeepTheirOwnOrigins() {
+        for (direction in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
+            val viewport = IntRect(0, 58, 402, 350)
+            val plate = if (direction == LayoutDirection.Ltr) IntRect(290, 62, 386, 106)
+                else IntRect(16, 62, 112, 106)
+            val first = IntRect(plate.left, 62, plate.left + 44, 106)
+            val second = IntRect(plate.right - 44, 62, plate.right, 106)
+            val origins = mutableListOf<Float>()
+            val provider = IosPopupPositionProvider(
+                targetMenuHeightPx = 167,
+                targetMenuWidthPx = 238,
+                horizontalInsetPx = 12,
+                viewport = viewport,
+                forceBelowAnchor = false,
+                centerHorizontally = false,
+                viewportCenterXPx = null,
+                alignToAnchorStart = false,
+                anchorAlignment = Alignment.End,
+                horizontalOvershootMarginPx = 64,
+                visualHostWidthPx = 302,
+                visualHostHeightPx = 219,
+                anchorOvershootVerticalPx = 32,
+                topBarSide = Alignment.End,
+                topBarExtraInsetPx = 8,
+                sharedPlacementBounds = plate,
+                onAnchorOriginResolved = { origins += it },
+                onDirectionResolved = {},
+            )
+            val window = IntSize(402, 402)
+            val expected = if (direction == LayoutDirection.Ltr) 140 else 24
+            for (trigger in listOf(first, second)) {
+                val offset = provider.calculatePosition(trigger, window, direction, IntSize.Zero)
+                assertEquals(IntOffset(expected, 62), offset + IntOffset(64, 32))
+            }
+            assertEquals(52f / 238f, origins[1] - origins[0], .0001f)
+        }
+    }
+
     @Test fun menuViewportIntersectsAsymmetricSafeInsetsWithExplicitBounds() {
         assertEquals(
             IntRect(45, 24, 306, 183),
@@ -58,6 +150,24 @@ class AnchoredPlacementTest {
             provider(true).calculatePosition(nearTopLeft, window, LayoutDirection.Ltr, IntSize.Zero) +
                 IntOffset(shellLeft, shellTopBelow),
         )
+        val mirrored = IntRect(236, 72, 280, 116)
+        val startPosition = provider(false, topBarSide = Alignment.Start)
+            .calculatePosition(IntRect(157, 72, 201, 116), window, LayoutDirection.Ltr, IntSize.Zero).x + shellLeft
+        val endPosition = provider(false, topBarSide = Alignment.End)
+            .calculatePosition(mirrored, window, LayoutDirection.Ltr, IntSize.Zero).x + shellLeft
+        assertEquals(viewport.left + viewport.right, startPosition + endPosition + menuSize.width)
+
+        // Inline value menus overlap the trigger. The panel fits below its top edge
+        // even though there is less than one panel of free space below the row.
+        val value = IntRect(271, 150, 360, 194)
+        val mirroredValue = IntRect(77, 150, 166, 194)
+        val ltrValue = provider(false).calculatePosition(value, window, LayoutDirection.Ltr, IntSize.Zero) +
+            IntOffset(shellLeft, shellTopBelow)
+        val rtlValue = provider(false).calculatePosition(mirroredValue, window, LayoutDirection.Rtl, IntSize.Zero) +
+            IntOffset(64, shellTopBelow)
+        assertEquals(IntOffset(value.right - menuSize.width, value.top), ltrValue)
+        assertEquals(IntOffset(mirroredValue.left, mirroredValue.top), rtlValue)
+
         val nearBottomRight = IntRect(370, 288, 400, 321)
         assertEquals(
             IntOffset(viewport.right - 12 - menuSize.width, viewport.bottom - menuSize.height),
@@ -74,9 +184,9 @@ class AnchoredPlacementTest {
             IntOffset(shellLeft, shellTopBelow)
         val morePosition = moreMenu.calculatePosition(leftButton, window, LayoutDirection.Rtl, IntSize.Zero) +
             IntOffset(64, shellTopBelow)
-        assertEquals(IntOffset(viewport.left + 20, leftButton.top), backPosition)
+        assertEquals(IntOffset(leftButton.left + 8, leftButton.top), backPosition)
         assertEquals(backPosition, morePosition)
-        assertEquals((leftButton.left - backPosition.x).toFloat() / menuSize.width, backOrigin, 0.001f)
+        assertEquals((leftButton.left + leftButton.width / 2f - backPosition.x) / menuSize.width, backOrigin, 0.001f)
         assertEquals(backOrigin, moreOrigin, 0.001f)
 
         val insetBackButton = IntRect(157, 72, 201, 116)
@@ -87,12 +197,13 @@ class AnchoredPlacementTest {
                 IntOffset(shellLeft, shellTopBelow),
         )
         val rightButton = IntRect(332, 72, 376, 116)
-        val expectedRightPosition = IntOffset(viewport.right - 24 - menuSize.width, rightButton.top)
+        val expectedRightPosition = IntOffset(rightButton.right - menuSize.width - 8, rightButton.top)
         assertEquals(
             expectedRightPosition,
             moreMenu.calculatePosition(rightButton, window, LayoutDirection.Ltr, IntSize.Zero) +
                 IntOffset(shellLeft, shellTopBelow),
         )
+        assertEquals(1f, backOrigin + moreOrigin, 0.001f)
         assertEquals(
             expectedRightPosition,
             backMenu.calculatePosition(rightButton, window, LayoutDirection.Rtl, IntSize.Zero) +
@@ -112,8 +223,13 @@ class AnchoredPlacementTest {
                 IntOffset(64, shellTopBelow),
         )
         assertEquals(
-            IntOffset(viewport.left + 20, nearTopLeft.top.coerceAtLeast(viewport.top)),
+            IntOffset(viewport.left + 12 + 8, nearTopLeft.top.coerceAtLeast(viewport.top)),
             alignedStart.calculatePosition(nearTopLeft, window, LayoutDirection.Ltr, IntSize.Zero) +
+                IntOffset(shellLeft, shellTopBelow),
+        )
+        assertEquals(
+            IntOffset(viewport.left + 12 + 8, viewport.top),
+            backMenu.calculatePosition(nearTopLeft, window, LayoutDirection.Ltr, IntSize.Zero) +
                 IntOffset(shellLeft, shellTopBelow),
         )
     }

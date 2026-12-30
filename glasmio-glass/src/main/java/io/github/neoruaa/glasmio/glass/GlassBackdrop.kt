@@ -61,7 +61,9 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.isLocalColorFill
 import io.github.neoruaa.glasmio.glass.render.backdrops.isUnitTranslation
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberBoundedLayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.preservesContent
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.glass.render.backdrops.staticRecordingSignature
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import kotlin.math.ceil
@@ -336,12 +338,35 @@ fun rememberStationaryBackdrop(
     return remember(source, samplingCoordinates) { StationaryBackdrop(source, samplingCoordinates) }
 }
 
-private class StationaryBackdrop(
-    private val source: Backdrop,
+internal class StationaryBackdrop(
+    val source: Backdrop,
     private val samplingCoordinates: () -> LayoutCoordinates?,
 ) : Backdrop {
     private val layerScope = GraphicsLayerBlockScope()
     private val inverseLayer = Matrix()
+
+    /** Only the popover's uniform, tip-anchored scale can be moved after the mip passes. */
+    fun mipTransform(
+        density: Density,
+        layerBlock: GraphicsLayerScope.() -> Unit,
+        padding: Float,
+    ): StationaryMipTransform? {
+        if (source !is CrossWindowBackdrop && source !is SharedGlassBackdrop) return null
+        val host = samplingCoordinates()?.takeIf { it.isAttached } ?: return null
+        val size = Size(host.size.width.toFloat(), host.size.height.toFloat())
+        layerScope.reset(density, size)
+        layerBlock(layerScope)
+        if (!layerScope.canReprojectMip()) return null
+        val origin = host.positionOnScreen()
+        if (!origin.x.isFinite() || !origin.y.isFinite()) return null
+        val tip = layerScope.transformOrigin
+        val pivot = Offset(
+            padding + size.width * tip.pivotFractionX * OutlineCaptureScale,
+            padding + size.height * tip.pivotFractionY * OutlineCaptureScale,
+        )
+        val revision = (source as? SharedGlassBackdrop)?.captureRevision(host)
+        return StationaryMipTransform(this, origin, size, padding, revision, pivot, layerScope.scaleX)
+    }
 
     override val isCoordinatesDependent: Boolean get() = true
 
@@ -446,16 +471,20 @@ fun rememberDetachedSharedGlassBackdrop(backdrop: Backdrop, enabled: () -> Boole
     return remember(shared, activation) { shared.withDeferredCapture(activation) }
 }
 
+// Unwrap only for lifecycle notifications. Sampling still goes through the stationary host.
+private val Backdrop.sharedCaptureSource: SharedGlassBackdrop?
+    get() = (if (this is StationaryBackdrop) source else this) as? SharedGlassBackdrop
+
 internal fun Backdrop.observeDetachedSharedBackdrop(
     node: DelegatableNode,
     coordinates: LayoutCoordinates?,
     canvas: Canvas,
 ) {
-    (this as? SharedGlassBackdrop)?.observeDetachedCapture(node, coordinates, canvas)
+    sharedCaptureSource?.observeDetachedCapture(node, coordinates, canvas)
 }
 
 internal fun Backdrop.hasDeferredSharedCapture(): Boolean =
-    this is SharedGlassBackdrop && hasDeferredCapture
+    sharedCaptureSource?.hasDeferredCapture == true
 
 /** A morph records in root coordinates, but only needs pixels inside its capture viewport. */
 interface ViewportBackdrop : Backdrop {
@@ -468,6 +497,11 @@ internal fun Backdrop.hasBuiltInGlassLayerBlockIndependentSource(): Boolean = wh
     is SharedGlassBackdrop -> hasLayerBlockIndependentBase()
     is SettledBackdrop -> hasLayerBlockIndependentSource()
     else -> false
+}
+
+internal fun Backdrop.staticGlassRecordingSignature(consumer: LayoutCoordinates, region: Rect): Any? = when (this) {
+    is SharedGlassBackdrop -> staticRecordingSignature(consumer, region)
+    else -> null
 }
 
 private val BottomCaptureHeight = 240.dp
@@ -501,6 +535,9 @@ private class SharedGlassBackdrop(
 
     val hasDeferredCapture: Boolean get() = deferredCapture != null
 
+    fun captureRevision(host: LayoutCoordinates): Int? =
+        deferredCapture?.readyFor(host, hardwareCanvas = true)?.detachedCapture?.captureRevision
+
     fun observeDetachedCapture(
         node: DelegatableNode, coordinates: LayoutCoordinates?, canvas: Canvas,
     ) {
@@ -510,6 +547,37 @@ private class SharedGlassBackdrop(
     }
 
     internal fun hasLayerBlockIndependentBase(): Boolean = base.hasBuiltInLayerBlockIndependentSource()
+
+    internal fun staticRecordingSignature(consumer: LayoutCoordinates, region: Rect): Any? {
+        if (deferredCapture != null || detachedCapture != null) return null
+        if (!source.staticContent || !source.graphicsLayer.preservesContent()) return null
+        val sourceCoordinates = backdropSourcePositions[source]?.get()?.takeIf { it.isAttached } ?: return null
+        if (!consumer.isAttached || sourceCoordinates.size != source.graphicsLayer.size) return null
+        val baseSig = if (base === source) null else (base.staticRecordingSignature(consumer, region) ?: return null)
+        // Track exact source-to-consumer transform and recording revision for the shared raster.
+        sampleToConsumer.reset()
+        if (sourceCoordinates.findRootCoordinates() === consumer.findRootCoordinates()) {
+            try {
+                consumer.transformFrom(sourceCoordinates, sampleToConsumer)
+            } catch (_: Exception) {
+                sampleToConsumer.reset()
+                sourceCoordinates.transformToScreen(sampleToConsumer)
+                screenToConsumerBounds.reset()
+                consumer.transformToScreen(screenToConsumerBounds)
+                screenToConsumerBounds.invert()
+                sampleToConsumer *= screenToConsumerBounds
+            }
+        } else {
+            sourceCoordinates.transformToScreen(sampleToConsumer)
+            screenToConsumerBounds.reset()
+            consumer.transformToScreen(screenToConsumerBounds)
+            screenToConsumerBounds.invert()
+            sampleToConsumer *= screenToConsumerBounds
+        }
+        val vals = sampleToConsumer.values
+        if (vals.any { !it.isFinite() }) return null
+        return SharedStaticSignature(source, source.recordingRevision, baseSig, vals.copyOf())
+    }
 
     override val isCoordinatesDependent: Boolean get() = true
 
@@ -695,4 +763,23 @@ internal fun Backdrop.boundedSampleRegion(coordinates: LayoutCoordinates, logica
     this is SharedGlassBackdrop -> boundedSamples(coordinates, logicalSize)
     isLocalColorFill() -> Rect(Offset.Zero, logicalSize)
     else -> null
+}
+
+private class SharedStaticSignature(
+    val source: LayerBackdrop,
+    val revision: Long,
+    val base: Any?,
+    val transform: FloatArray,
+) {
+    override fun equals(other: Any?): Boolean =
+        other is SharedStaticSignature && other.source === source && other.revision == revision &&
+            other.base == base && other.transform.contentEquals(transform)
+
+    override fun hashCode(): Int {
+        var h = System.identityHashCode(source)
+        h = 31 * h + revision.hashCode()
+        h = 31 * h + (base?.hashCode() ?: 0)
+        h = 31 * h + transform.contentHashCode()
+        return h
+    }
 }
